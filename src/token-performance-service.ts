@@ -1,6 +1,10 @@
 import type { AppConfig } from "./config.js";
-import { analyzeFastGrowthToken, snapshotTrendingToken } from "./fast-growth-alert.js";
-import { GmgnClient } from "./gmgn-client.js";
+import {
+  analyzeFastGrowthToken,
+  snapshotTrendingToken,
+  type WalletConfidenceSummary,
+} from "./fast-growth-alert.js";
+import { GmgnClient, type TrendingToken } from "./gmgn-client.js";
 import {
   TokenPerformanceStore,
   type AnalysisSource,
@@ -8,6 +12,8 @@ import {
   type TokenLabel,
   toStoredAnalysis,
 } from "./token-performance-store.js";
+
+const ALERT_WALLET_ENRICHMENT_TIMEOUT_MS = 2_500;
 
 export class TokenPerformanceService {
   constructor(
@@ -39,6 +45,27 @@ export class TokenPerformanceService {
 
   async label(address: string, label: TokenLabel): Promise<void> {
     await this.store.setLabel(address, label);
+  }
+
+  async recordAlertWalletIntelligence(token: TrendingToken): Promise<WalletConfidenceSummary> {
+    try {
+      const holders = await withTimeout(
+        this.gmgn.getTokenTopHolders(this.config.trending.chain, token.address, 100),
+        ALERT_WALLET_ENRICHMENT_TIMEOUT_MS,
+      );
+      return this.store.recordAlertWallets(token.address, this.config.trending.chain, holders);
+    } catch (error) {
+      return {
+        score: undefined,
+        level: "unknown",
+        knownWallets: 0,
+        knownGoodWallets: 0,
+        knownBadWallets: 0,
+        riskyWallets: 0,
+        topKnownWallets: [],
+        unavailableReason: formatError(error),
+      };
+    }
   }
 
   async refreshTrackedTokens(): Promise<{ refreshed: number; failed: number }> {
@@ -94,16 +121,31 @@ export class TokenPerformanceService {
       },
       { good: 0, bad: 0, noise: 0 },
     );
+    const topGoodWallets = formatTopWallets(
+      Object.values(data.wallets).filter((wallet) => wallet.score >= 65),
+      "good",
+    );
+    const topBadWallets = formatTopWallets(
+      Object.values(data.wallets).filter((wallet) => wallet.score <= 35),
+      "risky",
+    );
 
     return [
       "📊 Token performance review",
       `Tracked active: ${activeTracked.length}`,
       `Missed marked: ${data.missedTokens.length}`,
       `Analyses saved: ${data.analyses.length}`,
+      `Wallets scored: ${Object.keys(data.wallets).length}`,
       `Labels: good=${labels.good}, bad=${labels.bad}, noise=${labels.noise}`,
       "",
       "Top rejection reasons:",
       topRejections || "- none yet",
+      "",
+      "Top good wallets:",
+      topGoodWallets || "- none yet",
+      "",
+      "Top risky wallets:",
+      topBadWallets || "- none yet",
       "",
       `Store: ${this.config.analytics.storePath}`,
     ].join("\n");
@@ -167,6 +209,28 @@ function formatCompact(value: number): string {
   }).format(value);
 }
 
+function formatTopWallets(
+  wallets: Array<{
+    address: string;
+    score: number;
+    tokensSeen: number;
+    goodTokens: number;
+    badTokens: number;
+    tags: string[];
+  }>,
+  direction: "good" | "risky",
+): string {
+  const sorted = wallets
+    .sort((left, right) => direction === "good" ? right.score - left.score : left.score - right.score)
+    .slice(0, 5);
+
+  return sorted
+    .map((wallet) =>
+      `- ${shortAddress(wallet.address)} score=${wallet.score} seen=${wallet.tokensSeen} good=${wallet.goodTokens} bad=${wallet.badTokens} tags=${wallet.tags.slice(0, 4).join(",") || "none"}`,
+    )
+    .join("\n");
+}
+
 function shortAddress(address: string): string {
   if (address.length <= 12) {
     return address;
@@ -177,4 +241,26 @@ function shortAddress(address: string): string {
 
 function formatError(error: unknown): string {
   return error instanceof Error ? error.message : "unknown error";
+}
+
+async function withTimeout<TValue>(
+  promise: Promise<TValue>,
+  timeoutMs: number,
+): Promise<TValue> {
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<TValue>((_, reject) => {
+        timeout = setTimeout(() => {
+          reject(new Error(`timed out after ${timeoutMs}ms`));
+        }, timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timeout !== undefined) {
+      clearTimeout(timeout);
+    }
+  }
 }

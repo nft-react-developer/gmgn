@@ -194,7 +194,8 @@ Comandos permitidos:
   para revisar qué filtro dejó afuera una oportunidad.
 - `/label <token-address> good|bad|noise`: etiqueta el token después de revisarlo.
 - `/review`: resume tokens trackeados, falsos negativos, etiquetas y motivos de
-  rechazo más frecuentes.
+  rechazo más frecuentes. También muestra wallets buenas/riesgosas aprendidas
+  desde alertas previamente etiquetadas.
 
 Los datos de aprendizaje se guardan en JSON local, por defecto en
 `data/token-performance.json`. Ese directorio está ignorado por git porque contiene
@@ -202,3 +203,21 @@ datos runtime, no configuración del proyecto.
 
 Al arrancar, el bot registra estos comandos con Telegram `setMyCommands`, así
 Telegram los sugiere al escribir `/`.
+
+## Wallet confidence MVP
+
+Cuando un token está por lanzar alerta, el bot consulta top holders en GMGN y
+guarda las wallets vistas junto con la alerta. Después, cuando etiquetás el token
+con `/label <address> good|bad|noise`, esas wallets empiezan a sumar reputación
+local.
+
+Las próximas alertas incluyen un resumen `Wallet confidence`:
+
+- `learning`: todavía no hay wallets conocidas suficientes;
+- `LOW`, `MEDIUM`, `HIGH`: hay wallets vistas antes en tokens etiquetados;
+- `Known good` / `Known bad`: wallets conocidas por resultados previos;
+- `Risky`: wallets con señales como `bundler`, `dev`, `rat_trader`,
+  `transfer_in` o `suspicious`.
+
+La dirección del token en la alerta se manda como entidad `code` de Telegram, para
+que los clientes puedan copiarla rápido con un tap/click.

@@ -19,11 +19,13 @@ This project is a small TypeScript service that polls GMGN trending tokens, filt
 | Component | Responsibility |
 |---|---|
 | `src/config.ts` | Loads `.env`, validates required variables, and normalizes numeric, boolean, CSV, URL, and enum settings. |
-| `src/gmgn-client.ts` | Fetches trending data through the official `gmgn-cli market trending` source by default, with an OpenAPI fallback mode for diagnostics. |
+| `src/gmgn-client.ts` | Fetches trending data through the official `gmgn-cli market trending` source by default, with an OpenAPI fallback mode for diagnostics. It also normalizes token info/security data used by Telegram analysis commands. |
 | `src/monitor.ts` | Coordinates the polling loop, source filtering, watched-token filtering, and alert delivery. |
 | `src/fast-growth-alert.ts` | Scores token momentum using volume, swaps, liquidity, price change, buy/sell pressure, rank improvement, and risk filters. |
 | `src/telegram-notifier.ts` | Sends Telegram messages and fetches Telegram updates. |
-| `src/telegram-command-handler.ts` | Handles `/status` and `/help`, restricted to `TELEGRAM_CHAT_ID`. |
+| `src/telegram-command-handler.ts` | Handles `/status`, `/analyze`, `/track`, `/missed`, `/label`, `/review`, and `/help`, restricted to `TELEGRAM_CHAT_ID`. |
+| `src/token-performance-service.ts` | Runs manual token analysis, tracking, missed-opportunity capture, labels, and review summaries. |
+| `src/token-performance-store.ts` | Persists runtime analytics to a local JSON file with serialized writes. |
 | `src/retry.ts` | Provides shared retry/backoff behavior for transient HTTP and network failures. |
 | `src/smoke-*.ts` | Manual smoke tests for Telegram and GMGN connectivity. |
 
@@ -32,8 +34,11 @@ This project is a small TypeScript service that polls GMGN trending tokens, filt
 | Boundary | Direction | Details |
 |---|---:|---|
 | GMGN market source | Inbound | Default: local `./node_modules/.bin/gmgn-cli market trending --raw`. Optional diagnostic fallback: `GET /v1/market/rank`. Launchpad and risk filters run locally for observability. |
+| GMGN token details | Inbound | `GET /v1/token/info` and `GET /v1/token/security` feed `/analyze`, `/track`, `/missed`, and tracked-token refreshes. |
+| GMGN top holders | Inbound | The bot calls `GET /v1/market/token_top_holders` with `limit=100` only after a token passes the local fast-growth scan. Use it as alert enrichment; do not call it for every trending candidate. |
 | Telegram Bot API | Outbound | Sends startup, status, and fast-growth alert messages. |
 | Telegram Bot API | Inbound | Polls bot commands and ignores all chats except the configured chat ID. |
+| Local analytics JSON | Inbound/outbound | Stores manual analyses, tracked snapshots, missed opportunities, and labels in `data/token-performance.json` by default. |
 | `.env` | Inbound | Runtime configuration and secrets. Secrets are not printed by the app. |
 
 ## Polling and resilience
@@ -90,18 +95,32 @@ It blocks alerts when risk signals exceed configured maximums:
 - bundler rate;
 - insider / rat trader rate.
 
+## Holder enrichment and wallet registry
+
+Before sending a high-confidence alert, the bot enriches that token with GMGN's top holders data and records wallet observations for later scoring.
+
+| Decision | Spec |
+|---|---|
+| Data source | `GET /v1/market/token_top_holders` with `limit=100`, `order_by=amount_percentage`, and `direction=desc`. |
+| Maximum page size | 100 wallets. |
+| Timing | Fetch holders only for tokens that passed the local fast-growth scan and are about to alert. |
+| Why not every token | The holders route is heavier than token info/security and should not be spammed across all trending candidates. |
+| Useful fields | `address`, `account_address`, `addr_type`, `exchange`, `wallet_tag_v2`, `amount_cur`, `usd_value`, `amount_percentage`, `buy_volume_cur`, `sell_volume_cur`, `profit`, `unrealized_profit`, `realized_profit`, `transfer_in`, `is_new`, `is_suspicious`, `is_on_curve`, `tags`, and `maker_token_tags`. |
+| Alert usage | Summarize local wallet confidence: known good wallets, known bad wallets, risky wallet flags, and top known wallets. |
+| Learning loop | `/label <token> good|bad|noise` rebuilds wallet reputation from holder snapshots associated with labeled tokens. |
+| Failure mode | Holder enrichment must be best-effort. If GMGN holders fails or rate-limits, send the original alert with a clear `holder enrichment unavailable` note rather than dropping the alert. |
+
 ## Current constraints
 
 - Runtime state is in memory only. Restarting loses previous snapshots and cooldown history.
 - There are no automated unit tests yet.
 - GMGN response fields are typed defensively because the API can return numbers as strings.
 - Source validation depends primarily on GMGN `launchpad_platform`; the address suffix fallback is intentionally disabled by default because it is a heuristic.
+- Wallet confidence starts in `learning` mode until enough previously labeled alerts exist.
 
 ## Improvement backlog
 
 1. Add unit tests for config parsing, launchpad filtering, fast-growth scoring, and Telegram command authorization.
 2. Persist snapshots and cooldowns to survive restarts.
-3. Separate command polling from market polling so Telegram responsiveness does not depend on market API latency.
-4. Add retry/backoff and clearer error classes for GMGN and Telegram failures.
-5. Add structured logging with redaction for tokens, chat IDs, and API keys.
-6. Add a paper-trading or watchlist review mode before any automated trading logic.
+3. Add structured logging with redaction for tokens, chat IDs, and API keys.
+4. Add a paper-trading or watchlist review mode before any automated trading logic.

@@ -1,5 +1,6 @@
 import type { AppConfig } from "./config.js";
 import type { TrendingToken } from "./gmgn-client.js";
+import type { TelegramMessage } from "./telegram-notifier.js";
 
 type ScoreBucket = {
   score: number;
@@ -18,6 +19,20 @@ export type FastGrowthAlert = {
   score: number;
   breakdown: TraderScoreBreakdown;
   reasons: string[];
+};
+
+export type WalletConfidenceSummary = {
+  score: number | undefined;
+  level: "unknown" | "low" | "medium" | "high";
+  knownWallets: number;
+  knownGoodWallets: number;
+  knownBadWallets: number;
+  riskyWallets: number;
+  topKnownWallets: Array<{
+    address: string;
+    score: number;
+  }>;
+  unavailableReason?: string;
 };
 
 export type TokenScanDiagnostic = {
@@ -366,6 +381,36 @@ function toSnapshot(token: TrendingToken, seenAt: number): TokenSnapshot {
 }
 
 export function formatFastGrowthAlert(alert: FastGrowthAlert): string {
+  return buildFastGrowthAlertText(alert);
+}
+
+export function formatFastGrowthAlertMessage(
+  alert: FastGrowthAlert,
+  walletConfidence?: WalletConfidenceSummary,
+): TelegramMessage {
+  const text = buildFastGrowthAlertText(alert, walletConfidence);
+  const addressLine = `Address: ${alert.token.address}`;
+  const addressLineOffset = text.indexOf(addressLine);
+  const offset = addressLineOffset === -1 ? -1 : addressLineOffset + "Address: ".length;
+
+  return {
+    text,
+    ...(offset === -1
+      ? {}
+      : {
+          entities: [{
+            type: "code",
+            offset,
+            length: alert.token.address.length,
+          }],
+        }),
+  };
+}
+
+function buildFastGrowthAlertText(
+  alert: FastGrowthAlert,
+  walletConfidence?: WalletConfidenceSummary,
+): string {
   const token = alert.token;
   const symbol = token.symbol ?? "UNKNOWN";
   const name = token.name ? ` (${token.name})` : "";
@@ -380,9 +425,55 @@ export function formatFastGrowthAlert(alert: FastGrowthAlert): string {
     formatBreakdown(alert.breakdown),
     `Volume: $${formatCompact(toNumber(token.volume))} | Swaps: ${toNumber(token.swaps)}`,
     `Liquidity: $${formatCompact(toNumber(token.liquidity))} | MCap: $${formatCompact(toNumber(token.market_cap))}`,
+    formatWalletConfidence(walletConfidence),
     `Reasons: ${alert.reasons.join(", ")}`,
     `GMGN: https://gmgn.ai/sol/token/${address}`,
-  ].join("\n");
+  ].filter((line) => line.length > 0).join("\n");
+}
+
+function formatWalletConfidence(summary: WalletConfidenceSummary | undefined): string {
+  if (summary === undefined) {
+    return "";
+  }
+
+  if (summary.unavailableReason !== undefined) {
+    return `Wallet confidence: unavailable (${summary.unavailableReason})`;
+  }
+
+  if (summary.level === "unknown") {
+    return [
+      "Wallet confidence: learning",
+      `Known wallets: ${summary.knownWallets}`,
+      `Risky wallets: ${summary.riskyWallets}`,
+    ].join(" | ");
+  }
+
+  return [
+    `Wallet confidence: ${summary.level.toUpperCase()} ${summary.score}/100`,
+    `Known good: ${summary.knownGoodWallets}`,
+    `Known bad: ${summary.knownBadWallets}`,
+    `Risky: ${summary.riskyWallets}`,
+    formatTopKnownWallets(summary),
+  ].filter((part) => part.length > 0).join(" | ");
+}
+
+function formatTopKnownWallets(summary: WalletConfidenceSummary): string {
+  if (summary.topKnownWallets.length === 0) {
+    return "";
+  }
+
+  return `Top known: ${summary.topKnownWallets
+    .slice(0, 3)
+    .map((wallet) => `${shortAddress(wallet.address)} ${wallet.score}`)
+    .join(", ")}`;
+}
+
+function shortAddress(address: string): string {
+  if (address.length <= 12) {
+    return address;
+  }
+
+  return `${address.slice(0, 4)}...${address.slice(-4)}`;
 }
 
 function addScore(bucket: ScoreBucket, score: number, reason: string): void {

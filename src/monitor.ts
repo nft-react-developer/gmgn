@@ -3,7 +3,7 @@ import {
   FastGrowthDetector,
   type FastGrowthScan,
   type TraderScoreBreakdown,
-  formatFastGrowthAlert,
+  formatFastGrowthAlertMessage,
 } from "./fast-growth-alert.js";
 import { GmgnClient, type TrendingToken } from "./gmgn-client.js";
 import { TELEGRAM_BOT_COMMANDS, TelegramCommandHandler } from "./telegram-command-handler.js";
@@ -89,7 +89,8 @@ async function collectMonitoringSnapshot(
   logMonitoringSnapshot(tokens, sourceValidatedTokens, filteredTokens, scan, config);
 
   for (const alert of scan.alerts) {
-    await telegram.sendMessage(formatFastGrowthAlert(alert));
+    const walletConfidence = await tokenPerformance.recordAlertWalletIntelligence(alert.token);
+    await telegram.sendMessage(formatFastGrowthAlertMessage(alert, walletConfidence));
   }
 
   const trackedRefresh = await tokenPerformance.refreshTrackedTokens();

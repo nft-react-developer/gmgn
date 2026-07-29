@@ -33,6 +33,29 @@ export type TrendingToken = {
   creation_timestamp?: number | string;
 };
 
+export type TokenTopHolder = {
+  address: string;
+  account_address?: string;
+  addr_type?: number | string;
+  exchange?: string;
+  wallet_tag_v2?: string;
+  balance?: number | string;
+  amount_cur?: number | string;
+  usd_value?: number | string;
+  amount_percentage?: number | string;
+  buy_volume_cur?: number | string;
+  sell_volume_cur?: number | string;
+  profit?: number | string;
+  realized_profit?: number | string;
+  unrealized_profit?: number | string;
+  transfer_in?: boolean | string | number;
+  is_new?: boolean | string | number;
+  is_suspicious?: boolean | string | number;
+  is_on_curve?: boolean | string | number;
+  tags?: string[];
+  maker_token_tags?: string[];
+};
+
 type GmgnEnvelope<TData> = {
   code: number | string;
   data?: TData;
@@ -48,6 +71,13 @@ type TrendingRankData = {
   result?: TrendingToken[] | TrendingRankData;
   rows?: TrendingToken[];
   data?: TrendingToken[] | TrendingRankData;
+};
+
+type TopHoldersData = {
+  list?: TokenTopHolder[];
+  holders?: TokenTopHolder[];
+  data?: TokenTopHolder[] | TopHoldersData;
+  result?: TokenTopHolder[] | TopHoldersData;
 };
 
 type QueryParams = Record<string, string | string[]>;
@@ -132,6 +162,28 @@ export class GmgnClient {
       address,
       chain,
     };
+  }
+
+  async getTokenTopHolders(
+    chain: string,
+    address: string,
+    limit = 100,
+  ): Promise<TokenTopHolder[]> {
+    const data = await this.getOpenApiData<TopHoldersData | TokenTopHolder[]>("/v1/market/token_top_holders", {
+      chain,
+      address,
+      limit: String(Math.min(Math.max(limit, 1), 100)),
+      order_by: "amount_percentage",
+      direction: "desc",
+    });
+
+    const result = extractTopHolders(data);
+
+    if (!result.foundContainer) {
+      throw new Error(`GMGN top holders response shape is unsupported: ${describeResponseShape(data)}`);
+    }
+
+    return result.holders;
   }
 
   private async getTrendingRankFromOpenApi(params: {
@@ -246,6 +298,51 @@ function extractTrendingTokens(value: unknown): TrendingToken[] {
 
 function normalizeTrendingToken(value: unknown): TrendingToken[] {
   return normalizeTrendingTokenLike(value);
+}
+
+function extractTopHolders(value: unknown): { holders: TokenTopHolder[]; foundContainer: boolean } {
+  if (Array.isArray(value)) {
+    return {
+      holders: value.flatMap(normalizeTopHolder),
+      foundContainer: true,
+    };
+  }
+
+  if (!isRecord(value)) {
+    return {
+      holders: [],
+      foundContainer: false,
+    };
+  }
+
+  const directCandidates = [value.list, value.holders, value.result];
+
+  for (const candidate of directCandidates) {
+    const result = extractTopHolders(candidate);
+
+    if (result.foundContainer) {
+      return result;
+    }
+  }
+
+  return extractTopHolders(value.data);
+}
+
+function normalizeTopHolder(value: unknown): TokenTopHolder[] {
+  if (!isRecord(value)) {
+    return [];
+  }
+
+  const address = readString(value.address) ?? readString(value.wallet_address);
+
+  if (address === undefined || address.length === 0) {
+    return [];
+  }
+
+  return [{
+    ...value,
+    address,
+  } as TokenTopHolder];
 }
 
 function normalizeTokenLike(value: unknown, fallbackAddress: string, interval: string): TrendingToken {

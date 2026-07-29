@@ -15,6 +15,17 @@ export type TelegramBotCommand = {
   description: string;
 };
 
+export type TelegramMessageEntity = {
+  type: "code";
+  offset: number;
+  length: number;
+};
+
+export type TelegramMessage = {
+  text: string;
+  entities?: TelegramMessageEntity[];
+};
+
 type TelegramApiResponse<TResult> = {
   ok: boolean;
   result?: TResult;
@@ -29,8 +40,8 @@ export class TelegramNotifier {
     private readonly retryPolicy: RetryPolicy,
   ) {}
 
-  async sendMessage(text: string): Promise<void> {
-    await this.sendMessageToChat(this.chatId, text);
+  async sendMessage(message: string | TelegramMessage): Promise<void> {
+    await this.sendMessageToChat(this.chatId, message);
   }
 
   async setMyCommands(commands: TelegramBotCommand[]): Promise<void> {
@@ -61,8 +72,9 @@ export class TelegramNotifier {
     }, this.retryPolicy);
   }
 
-  async sendMessageToChat(chatId: string, text: string): Promise<void> {
+  async sendMessageToChat(chatId: string, message: string | TelegramMessage): Promise<void> {
     const url = new URL(`/bot${this.botToken}/sendMessage`, this.apiBaseUrl);
+    const payload = typeof message === "string" ? { text: message } : message;
 
     await withRetry(async () => {
       const response = await fetch(url, {
@@ -72,7 +84,7 @@ export class TelegramNotifier {
         },
         body: JSON.stringify({
           chat_id: chatId,
-          text,
+          ...payload,
           disable_web_page_preview: true,
         }),
       });
