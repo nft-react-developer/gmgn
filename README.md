@@ -1,6 +1,6 @@
-# GMGN Solana Monitor Bot
+# GMGN Monitor Bot
 
-Bot de monitoreo para actividad/trending de tokens Solana con:
+Bot de monitoreo para actividad/trending de tokens en GMGN. Por defecto monitorea Solana/Pump.fun, y también permite usar chains soportadas por `gmgn-cli` como `robinhood`:
 
 - Node.js
 - TypeScript
@@ -36,12 +36,15 @@ Variables opcionales:
 - `GMGN_BASE_URL`
 - `TELEGRAM_API_BASE_URL`
 - `TRENDING_CHAIN`
+- `TRENDING_CHAINS`
 - `TRENDING_INTERVAL`
 - `TRENDING_LIMIT`
 - `TRENDING_PLATFORMS`
+- `TRENDING_PLATFORMS_<CHAIN>`
 - `TRENDING_ORDER_BY`
 - `TRENDING_DIRECTION`
 - `REQUIRE_LAUNCHPAD_MATCH`
+- `REQUIRE_LAUNCHPAD_MATCH_<CHAIN>`
 - `PUMPFUN_ADDRESS_SUFFIX_FALLBACK`
 - `PUMPFUN_ADDRESS_SUFFIX`
 - `MIN_VOLUME_USD`
@@ -65,7 +68,7 @@ Variables opcionales:
 
 ```bash
 yarn install
-yarn check
+yarn run check
 yarn build
 yarn dev
 yarn smoke:telegram
@@ -82,7 +85,7 @@ La base del bot ya queda preparada:
 - envía notificación de arranque a Telegram;
 - consulta trending con `gmgn-cli market trending` por defecto;
 - trae trending amplio desde GMGN y aplica filtros localmente para que los logs expliquen cada descarte;
-- filtra localmente por launchpad configurable, por defecto `Pump.fun`;
+- filtra localmente por launchpad configurable; por defecto usa `Pump.fun` solo en `sol`;
 - envía alertas de fast growth por volumen, swaps, hot level, momentum y aceleración.
 - atiende comandos de Telegram solo desde `TELEGRAM_CHAT_ID`; cualquier otro chat se ignora.
 
@@ -91,7 +94,14 @@ La base del bot ya queda preparada:
 Configuración recomendada inicial:
 
 ```env
+# Supported: sol, bsc, base, eth, robinhood
 TRENDING_CHAIN=sol
+# Optional multi-chain mode. If set, it overrides TRENDING_CHAIN.
+# TRENDING_CHAINS=sol,robinhood
+# TRENDING_PLATFORMS_SOL=Pump.fun
+# TRENDING_PLATFORMS_ROBINHOOD=pons
+# REQUIRE_LAUNCHPAD_MATCH_SOL=true
+# REQUIRE_LAUNCHPAD_MATCH_ROBINHOOD=true
 GMGN_MARKET_SOURCE=cli
 GMGN_CLI_COMMAND=./node_modules/.bin/gmgn-cli
 TRENDING_INTERVAL=1m
@@ -159,7 +169,19 @@ y dónde se están filtrando:
 - `rejected by thresholds`: tokens que no llegaron a volumen/swaps/liquidez/score;
 - `top scored candidates`: mejores candidatos aunque no hayan disparado alerta.
 
-`TRENDING_PLATFORMS` acepta más de un launchpad separado por coma:
+`TRENDING_CHAIN` acepta `sol`, `bsc`, `base`, `eth` y `robinhood`. Para monitorear más de una chain en el mismo proceso, usá `TRENDING_CHAINS` y overrides por chain:
+
+```env
+TRENDING_CHAINS=sol,robinhood
+TRENDING_PLATFORMS_SOL=Pump.fun
+TRENDING_PLATFORMS_ROBINHOOD=pons
+REQUIRE_LAUNCHPAD_MATCH_SOL=true
+REQUIRE_LAUNCHPAD_MATCH_ROBINHOOD=true
+```
+
+GMGN devuelve Ponsfamily en Robinhood como `launchpad_platform=pons`, por eso el filtro correcto es `pons`, no `ponsfamily`.
+
+`TRENDING_PLATFORMS` acepta más de un launchpad separado por coma. En multi-chain, los ajustes de launchpad se leen por chain para no aplicar `Pump.fun` por accidente a Robinhood; por ejemplo `TRENDING_PLATFORMS_ROBINHOOD=pons,noxa`:
 
 ```env
 TRENDING_PLATFORMS=Pump.fun,letsbonk,moonshot_app
@@ -168,7 +190,7 @@ TRENDING_PLATFORMS=Pump.fun,letsbonk,moonshot_app
 ## Pump.fun validation
 
 La validación fuerte usa `launchpad_platform` devuelto por GMGN y lo compara contra
-`TRENDING_PLATFORMS`, por defecto `Pump.fun`.
+`TRENDING_PLATFORMS`. Por defecto se activa para `sol` con `Pump.fun`; en otras chains queda desactivada salvo configuración explícita.
 
 La terminación del contrato en `pump` existe como fallback opcional:
 
@@ -186,13 +208,13 @@ con `TELEGRAM_CHAT_ID`.
 Comandos permitidos:
 
 - `/status`
-- `/analyze <token-address>`: consulta GMGN para ese token, calcula el score actual
+- `/analyze <token-address> [chain]`: consulta GMGN para ese token, calcula el score actual
   y explica si habría disparado alerta o qué filtro lo bloqueó.
-- `/track <token-address> [hours]`: guarda snapshots periódicos del token durante
+- `/track <token-address> [hours] [chain]`: guarda snapshots periódicos del token durante
   la ventana indicada; por defecto usa `DEFAULT_TRACK_HOURS`.
-- `/missed <token-address>`: marca un falso negativo manual y guarda el análisis
+- `/missed <token-address> [chain]`: marca un falso negativo manual y guarda el análisis
   para revisar qué filtro dejó afuera una oportunidad.
-- `/label <token-address> good|bad|noise`: etiqueta el token después de revisarlo.
+- `/label <token-address> good|bad|noise [chain]`: etiqueta el token después de revisarlo.
 - `/review`: resume tokens trackeados, falsos negativos, etiquetas y motivos de
   rechazo más frecuentes. También muestra wallets buenas/riesgosas aprendidas
   desde alertas previamente etiquetadas.
@@ -219,5 +241,6 @@ Las próximas alertas incluyen un resumen `Wallet confidence`:
 - `Risky`: wallets con señales como `bundler`, `dev`, `rat_trader`,
   `transfer_in` o `suspicious`.
 
-La dirección del token en la alerta se manda como entidad `code` de Telegram, para
-que los clientes puedan copiarla rápido con un tap/click.
+Las direcciones en alertas y respuestas de `/analyze`, `/track`, `/missed` y
+`/review` se mandan como entidades `code` de Telegram, para que los clientes
+puedan copiarlas rápido con un tap/click.

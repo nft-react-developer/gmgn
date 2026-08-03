@@ -1,14 +1,14 @@
-# GMGN Solana Monitor Product
+# GMGN Monitor Product
 
-This product is a Telegram alert bot for discovering early Solana memecoin momentum, starting with Pump.fun tokens surfaced by GMGN.
+This product is a Telegram alert bot for discovering early memecoin momentum surfaced by GMGN. It defaults to Solana/Pump.fun and can monitor multiple supported chains in one process, such as Solana plus Robinhood Chain.
 
 ## Product goal
 
-Help a trader notice fast-moving Solana launchpad tokens early enough to review them manually before the opportunity disappears.
+Help a trader notice fast-moving launchpad or chain-specific tokens early enough to review them manually before the opportunity disappears.
 
 ## Target user
 
-A discretionary Solana memecoin trader who wants Telegram alerts for tokens that show unusual activity, but still makes the final trading decision manually.
+A discretionary memecoin trader who wants Telegram alerts for tokens that show unusual activity, but still makes the final trading decision manually.
 
 ## Current value proposition
 
@@ -30,7 +30,7 @@ The bot reduces manual scanning by combining:
 | In scope | Out of scope |
 |---|---|
 | Monitoring GMGN trending tokens | Automated buy/sell execution |
-| Pump.fun and configurable launchpad filters | Wallet custody or key management |
+| Pump.fun/default Solana filtering, Robinhood Pons filtering, and configurable chain profiles | Wallet custody or key management |
 | Telegram alerts | PnL tracking |
 | Manual smoke tests | Backtesting |
 | Manual analysis and tracking commands | Multi-user access control beyond one chat ID |

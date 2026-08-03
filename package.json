@@ -13,7 +13,7 @@
     "smoke:telegram": "node --env-file=.env dist/smoke-telegram.js"
   },
   "dependencies": {
-    "gmgn-cli": "1.5.0",
+    "gmgn-cli": "1.5.2",
     "tsx": "4.19.2"
   },
   "devDependencies": {

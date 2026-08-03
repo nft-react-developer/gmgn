@@ -13,6 +13,7 @@ export type AnalysisSource = "analyze-command" | "track-command" | "track-poll" 
 
 export type StoredTokenMetrics = {
   address: string;
+  chain?: string;
   symbol?: string;
   name?: string;
   platform?: string;
@@ -122,7 +123,7 @@ export class TokenPerformanceStore {
 
   async addTrackedToken(address: string, chain: string, expiresAt: Date, analysis?: StoredAnalysis): Promise<void> {
     await this.update((data) => {
-      const key = normalizeAddress(address);
+      const key = normalizeTokenKey(address, chain);
       const existing = data.trackedTokens[key];
       const analyses = analysis === undefined ? existing?.analyses ?? [] : trimAnalyses([...(existing?.analyses ?? []), analysis]);
 
@@ -143,7 +144,7 @@ export class TokenPerformanceStore {
 
   async recordTrackedAnalysis(address: string, analysis: StoredAnalysis): Promise<void> {
     await this.update((data) => {
-      const key = normalizeAddress(address);
+      const key = normalizeTokenKey(address, analysis.token.chain);
       const tracked = data.trackedTokens[key];
 
       if (tracked === undefined) {
@@ -153,6 +154,7 @@ export class TokenPerformanceStore {
 
       data.trackedTokens[key] = {
         ...tracked,
+        chain: analysis.token.chain ?? tracked.chain,
         analyses: trimAnalyses([...tracked.analyses, analysis]),
       };
       data.analyses = trimGlobalAnalyses([...data.analyses, analysis]);
@@ -174,9 +176,9 @@ export class TokenPerformanceStore {
     });
   }
 
-  async setLabel(address: string, label: TokenLabel): Promise<void> {
+  async setLabel(address: string, chain: string, label: TokenLabel): Promise<void> {
     await this.update((data) => {
-      const key = normalizeAddress(address);
+      const key = normalizeTokenKey(address, chain);
       data.labels[key] = label;
 
       const tracked = data.trackedTokens[key];
@@ -197,7 +199,9 @@ export class TokenPerformanceStore {
     const storedHolders = holders.map(toStoredWalletHolder);
 
     await this.update((data) => {
-      data.tokenWallets[normalizeAddress(tokenAddress)] = {
+      const key = normalizeTokenKey(tokenAddress, chain);
+
+      data.tokenWallets[key] = {
         address: tokenAddress,
         chain,
         observedAt: observedAt.toISOString(),
@@ -205,7 +209,7 @@ export class TokenPerformanceStore {
         holders: storedHolders,
       };
 
-      if (data.labels[normalizeAddress(tokenAddress)] !== undefined) {
+      if (data.labels[key] !== undefined) {
         data.wallets = buildWalletRegistry(data);
       }
     });
@@ -218,9 +222,10 @@ export class TokenPerformanceStore {
     return scoreWalletConfidence(holders, data.wallets);
   }
 
-  async getPreviousSnapshot(address: string): Promise<TokenSnapshot | undefined> {
+  async getPreviousSnapshot(address: string, chain: string): Promise<TokenSnapshot | undefined> {
     const data = await this.readCurrent();
-    const key = normalizeAddress(address);
+    const key = normalizeTokenKey(address, chain);
+    const legacyKey = normalizeAddress(address);
     const tracked = data.trackedTokens[key];
     const latestTracked = tracked?.analyses.at(-1)?.snapshot;
 
@@ -228,7 +233,10 @@ export class TokenPerformanceStore {
       return latestTracked;
     }
 
-    return [...data.analyses].reverse().find((analysis) => normalizeAddress(analysis.token.address) === key)?.snapshot;
+    return [...data.analyses].reverse().find((analysis) =>
+      normalizeAddress(analysis.token.address) === legacyKey &&
+      (analysis.token.chain === undefined ? chain === "sol" : analysis.token.chain === chain)
+    )?.snapshot;
   }
 
   async getActiveTrackedTokens(now = new Date()): Promise<TrackedTokenRecord[]> {
@@ -306,6 +314,7 @@ export function isTokenLabel(value: string | undefined): value is TokenLabel {
 
 function toStoredTokenMetrics(token: TrendingToken): StoredTokenMetrics {
   const metrics: StoredTokenMetrics = { address: token.address };
+  addIfPresent(metrics, "chain", token.chain);
   addIfPresent(metrics, "symbol", token.symbol);
   addIfPresent(metrics, "name", token.name);
   addIfPresent(metrics, "platform", formatLaunchpadPlatforms(token.launchpad_platform));
@@ -546,18 +555,110 @@ function getWalletTags(holder: StoredWalletHolder): string[] {
 }
 
 function normalizeStore(data: Partial<PerformanceStoreData>): PerformanceStoreData {
+  const trackedTokens = normalizeTrackedTokens(data.trackedTokens ?? {});
+  const tokenWallets = normalizeTokenWallets(data.tokenWallets ?? {});
   const normalized: PerformanceStoreData = {
     version: 2,
-    trackedTokens: data.trackedTokens ?? {},
-    missedTokens: data.missedTokens ?? [],
-    labels: data.labels ?? {},
-    analyses: data.analyses ?? [],
-    tokenWallets: data.tokenWallets ?? {},
+    trackedTokens,
+    missedTokens: normalizeMissedTokens(data.missedTokens ?? []),
+    labels: normalizeLabels(data.labels ?? {}, trackedTokens, tokenWallets),
+    analyses: normalizeAnalyses(data.analyses ?? []),
+    tokenWallets,
     wallets: data.wallets ?? {},
   };
 
-  if (Object.keys(normalized.wallets).length === 0 && Object.keys(normalized.tokenWallets).length > 0) {
+  if (Object.keys(normalized.tokenWallets).length > 0) {
     normalized.wallets = buildWalletRegistry(normalized);
+  }
+
+  return normalized;
+}
+
+function normalizeTrackedTokens(records: Record<string, TrackedTokenRecord>): Record<string, TrackedTokenRecord> {
+  const normalized: Record<string, TrackedTokenRecord> = {};
+
+  for (const record of Object.values(records)) {
+    const chain = record.chain || "sol";
+    normalized[normalizeTokenKey(record.address, chain)] = {
+      ...record,
+      chain,
+      analyses: normalizeAnalyses(record.analyses),
+    };
+  }
+
+  return normalized;
+}
+
+function normalizeMissedTokens(records: MissedTokenRecord[]): MissedTokenRecord[] {
+  return records.map((record) => ({
+    ...record,
+    chain: record.chain || record.analysis?.token.chain || "sol",
+    ...(record.analysis === undefined ? {} : { analysis: normalizeAnalysis(record.analysis) }),
+  }));
+}
+
+function normalizeLabels(
+  labels: Record<string, TokenLabel>,
+  trackedTokens: Record<string, TrackedTokenRecord>,
+  tokenWallets: Record<string, TokenWalletSnapshotRecord>,
+): Record<string, TokenLabel> {
+  const normalized: Record<string, TokenLabel> = {};
+  const knownChainsByAddress = getKnownChainsByAddress(trackedTokens, tokenWallets);
+
+  for (const [key, label] of Object.entries(labels)) {
+    if (isChainQualifiedTokenKey(key)) {
+      normalized[key.toLowerCase()] = label;
+      continue;
+    }
+
+    const normalizedAddress = normalizeAddress(key);
+    const knownChains = knownChainsByAddress.get(normalizedAddress);
+    const chain = knownChains?.size === 1 ? [...knownChains][0] : "sol";
+    normalized[normalizeTokenKey(normalizedAddress, chain)] = label;
+  }
+
+  return normalized;
+}
+
+function getKnownChainsByAddress(
+  trackedTokens: Record<string, TrackedTokenRecord>,
+  tokenWallets: Record<string, TokenWalletSnapshotRecord>,
+): Map<string, Set<string>> {
+  const result = new Map<string, Set<string>>();
+
+  for (const record of [...Object.values(trackedTokens), ...Object.values(tokenWallets)]) {
+    const key = normalizeAddress(record.address);
+    const chains = result.get(key) ?? new Set<string>();
+    chains.add(record.chain);
+    result.set(key, chains);
+  }
+
+  return result;
+}
+
+function normalizeAnalyses(analyses: StoredAnalysis[]): StoredAnalysis[] {
+  return analyses.map(normalizeAnalysis);
+}
+
+function normalizeAnalysis(analysis: StoredAnalysis): StoredAnalysis {
+  return {
+    ...analysis,
+    token: {
+      ...analysis.token,
+      chain: analysis.token.chain ?? "sol",
+    },
+  };
+}
+
+function normalizeTokenWallets(records: Record<string, TokenWalletSnapshotRecord>): Record<string, TokenWalletSnapshotRecord> {
+  const normalized: Record<string, TokenWalletSnapshotRecord> = {};
+
+  for (const record of Object.values(records)) {
+    const chain = record.chain || "sol";
+    normalized[normalizeTokenKey(record.address, chain)] = {
+      ...record,
+      chain,
+    };
   }
 
   return normalized;
@@ -585,6 +686,15 @@ function trimGlobalAnalyses(analyses: StoredAnalysis[]): StoredAnalysis[] {
 
 function normalizeAddress(address: string): string {
   return address.toLowerCase();
+}
+
+function normalizeTokenKey(address: string, chain: string | undefined): string {
+  const normalizedAddress = normalizeAddress(address);
+  return chain === undefined ? normalizedAddress : `${chain}:${normalizedAddress}`;
+}
+
+function isChainQualifiedTokenKey(key: string): boolean {
+  return key.includes(":");
 }
 
 function toNumber(value: unknown): number {

@@ -1,9 +1,10 @@
-import type { AppConfig } from "./config.js";
+import { isTrendingChain, type AppConfig, type TrendingChain } from "./config.js";
 import type { TelegramBotCommand, TelegramUpdate } from "./telegram-notifier.js";
-import { TelegramNotifier } from "./telegram-notifier.js";
+import { TelegramNotifier, buildAddressCodeMessage } from "./telegram-notifier.js";
 import {
   TokenPerformanceService,
   formatAnalysisMessage,
+  formatAnalysisTelegramMessage,
   parseTrackHours,
 } from "./token-performance-service.js";
 import { isTokenLabel } from "./token-performance-store.js";
@@ -100,7 +101,7 @@ export class TelegramCommandHandler {
     }
 
     if (command === "/review") {
-      await this.telegram.sendMessage(await this.tokenPerformance.formatReview());
+      await this.telegram.sendMessage(await this.tokenPerformance.formatReviewMessage());
       return;
     }
 
@@ -111,66 +112,72 @@ export class TelegramCommandHandler {
 
   private async handleAnalyze(args: string[]): Promise<void> {
     const address = args[0];
+    const chain = parseOptionalChain(args[1], this.config.trending.chain);
 
-    if (address === undefined) {
-      await this.telegram.sendMessage("Usage: /analyze <token-address>");
+    if (address === undefined || chain === undefined) {
+      await this.telegram.sendMessage("Usage: /analyze <token-address> [chain]");
       return;
     }
 
-    const analysis = await this.tokenPerformance.analyze(address);
-    await this.telegram.sendMessage(formatAnalysisMessage("🔎 Token analysis", analysis));
+    const analysis = await this.tokenPerformance.analyze(address, "analyze-command", chain);
+    await this.telegram.sendMessage(formatAnalysisTelegramMessage("🔎 Token analysis", analysis));
   }
 
   private async handleTrack(args: string[]): Promise<void> {
     const address = args[0];
 
-    if (address === undefined) {
-      await this.telegram.sendMessage("Usage: /track <token-address> [hours]");
+    const chainArg = isTrendingChainValue(args[1]) ? args[1] : args[2];
+    const chain = parseOptionalChain(chainArg, this.config.trending.chain);
+
+    if (address === undefined || chain === undefined) {
+      await this.telegram.sendMessage("Usage: /track <token-address> [hours] [chain]");
       return;
     }
 
-    const hours = parseTrackHours(args[1], this.config.analytics.defaultTrackHours);
-    const analysis = await this.tokenPerformance.track(address, hours);
-    await this.telegram.sendMessage(
-      [
-        `Tracking ${shortAddress(address)} for ${hours}h.`,
-        `Data will be saved in ${this.config.analytics.storePath}.`,
-        "",
-        formatAnalysisMessage("Initial analysis", analysis),
-      ].join("\n"),
-    );
+    const hours = isTrendingChainValue(args[1]) ? this.config.analytics.defaultTrackHours : parseTrackHours(args[1], this.config.analytics.defaultTrackHours);
+    const analysis = await this.tokenPerformance.track(address, hours, chain);
+    const text = [
+      `Tracking ${chain}:${shortAddress(address)} for ${hours}h.`,
+      `Data will be saved in ${this.config.analytics.storePath}.`,
+      "",
+      formatAnalysisMessage("Initial analysis", analysis),
+    ].join("\n");
+
+    await this.telegram.sendMessage(buildAddressCodeMessage(text, [address, analysis.token.address]));
   }
 
   private async handleMissed(args: string[]): Promise<void> {
     const address = args[0];
+    const chain = parseOptionalChain(args[1], this.config.trending.chain);
 
-    if (address === undefined) {
-      await this.telegram.sendMessage("Usage: /missed <token-address>");
+    if (address === undefined || chain === undefined) {
+      await this.telegram.sendMessage("Usage: /missed <token-address> [chain]");
       return;
     }
 
-    const analysis = await this.tokenPerformance.markMissed(address);
-    await this.telegram.sendMessage(formatAnalysisMessage("📌 Missed token saved", analysis));
+    const analysis = await this.tokenPerformance.markMissed(address, chain);
+    await this.telegram.sendMessage(formatAnalysisTelegramMessage("📌 Missed token saved", analysis));
   }
 
   private async handleLabel(args: string[]): Promise<void> {
     const address = args[0];
     const label = args[1];
+    const chain = parseOptionalChain(args[2], this.config.trending.chain);
 
-    if (address === undefined || !isTokenLabel(label)) {
-      await this.telegram.sendMessage("Usage: /label <token-address> good|bad|noise");
+    if (address === undefined || !isTokenLabel(label) || chain === undefined) {
+      await this.telegram.sendMessage("Usage: /label <token-address> good|bad|noise [chain]");
       return;
     }
 
-    await this.tokenPerformance.label(address, label);
-    await this.telegram.sendMessage(`Saved label ${label} for ${shortAddress(address)}.`);
+    await this.tokenPerformance.label(address, label, chain);
+    await this.telegram.sendMessage(`Saved label ${label} for ${chain}:${shortAddress(address)}.`);
   }
 }
 
 function buildStatusMessage(config: AppConfig): string {
   return [
     "GMGN monitor status: running",
-    `Trending: ${config.trending.chain} ${config.trending.interval} ${config.trending.launchpadPlatforms.join(", ")}`,
+    `Trending: ${config.trending.profiles.map(formatTrendingProfile).join(" | ")}`,
     `Poll interval: ${config.monitor.pollIntervalMs}ms`,
     `Min volume: $${config.fastGrowth.minVolumeUsd}`,
     `Min swaps: ${config.fastGrowth.minSwaps}`,
@@ -195,4 +202,25 @@ function shortAddress(address: string): string {
 
 function formatError(error: unknown): string {
   return error instanceof Error ? error.message : "unknown error";
+}
+
+function formatConfiguredLaunchpads(platforms: string[]): string {
+  return platforms.length === 0 ? "all platforms" : platforms.join(", ");
+}
+
+function formatTrendingProfile(profile: AppConfig["trending"]["profiles"][number]): string {
+  return `${profile.chain} ${profile.interval} ${formatConfiguredLaunchpads(profile.launchpadPlatforms)}`;
+}
+
+function parseOptionalChain(value: string | undefined, fallback: TrendingChain): TrendingChain | undefined {
+  if (value === undefined) {
+    return fallback;
+  }
+
+  const normalized = value.toLowerCase();
+  return isTrendingChain(normalized) ? normalized : undefined;
+}
+
+function isTrendingChainValue(value: string | undefined): boolean {
+  return value !== undefined && isTrendingChain(value.toLowerCase());
 }

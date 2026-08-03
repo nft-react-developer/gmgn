@@ -127,3 +127,62 @@ export class TelegramNotifier {
     return body.result;
   }
 }
+
+export function buildCodeMessage(text: string, values: string[]): TelegramMessage {
+  const entities = findCodeEntities(text, values);
+
+  return {
+    text,
+    ...(entities.length === 0 ? {} : { entities }),
+  };
+}
+
+export function buildAddressCodeMessage(text: string, addresses: string[]): TelegramMessage {
+  const entities = findAddressLineCodeEntities(text, addresses);
+
+  return {
+    text,
+    ...(entities.length === 0 ? {} : { entities }),
+  };
+}
+
+function findAddressLineCodeEntities(text: string, addresses: string[]): TelegramMessageEntity[] {
+  const entities: TelegramMessageEntity[] = [];
+
+  for (const address of [...new Set(addresses.filter((item) => item.length > 0))]) {
+    const addressLine = `Address: ${address}`;
+    let lineOffset = text.indexOf(addressLine);
+
+    while (lineOffset !== -1) {
+      entities.push({
+        type: "code",
+        offset: lineOffset + "Address: ".length,
+        length: address.length,
+      });
+
+      lineOffset = text.indexOf(addressLine, lineOffset + addressLine.length);
+    }
+  }
+
+  return entities.sort((left, right) => left.offset - right.offset);
+}
+
+function findCodeEntities(text: string, values: string[]): TelegramMessageEntity[] {
+  const entities: TelegramMessageEntity[] = [];
+
+  for (const value of [...new Set(values.filter((item) => item.length > 0))]) {
+    let offset = text.indexOf(value);
+
+    while (offset !== -1) {
+      entities.push({
+        type: "code",
+        offset,
+        length: value.length,
+      });
+
+      offset = text.indexOf(value, offset + value.length);
+    }
+  }
+
+  return entities.sort((left, right) => left.offset - right.offset);
+}

@@ -1,6 +1,6 @@
-# GMGN Solana Monitor Architecture
+# GMGN Monitor Architecture
 
-This project is a small TypeScript service that polls GMGN trending tokens, filters Solana launchpad tokens, scores fast-growth candidates, and sends Telegram alerts.
+This project is a small TypeScript service that polls GMGN trending tokens, filters launchpad tokens when configured, scores fast-growth candidates, and sends Telegram alerts. It defaults to Solana/Pump.fun and can monitor multiple GMGN-supported chains in one process, such as Solana plus Robinhood.
 
 ## Runtime flow
 
@@ -8,8 +8,8 @@ This project is a small TypeScript service that polls GMGN trending tokens, filt
 2. `src/monitor.ts` creates the GMGN client, Telegram notifier, command handler, and fast-growth detector.
 3. The monitor loop:
    - polls Telegram commands in a dedicated command loop;
-   - fetches GMGN trending rank data in a dedicated market loop;
-   - validates the launchpad source;
+   - fetches GMGN trending rank data for each configured chain profile in a dedicated market loop;
+   - validates the launchpad source when enabled;
    - optionally narrows results to watched addresses;
    - evaluates fast-growth signals;
    - sends Telegram alerts.
@@ -18,9 +18,9 @@ This project is a small TypeScript service that polls GMGN trending tokens, filt
 
 | Component | Responsibility |
 |---|---|
-| `src/config.ts` | Loads `.env`, validates required variables, and normalizes numeric, boolean, CSV, URL, and enum settings. |
+| `src/config.ts` | Loads `.env`, validates required variables, and normalizes numeric, boolean, CSV, URL, enum settings, and multi-chain trending profiles. |
 | `src/gmgn-client.ts` | Fetches trending data through the official `gmgn-cli market trending` source by default, with an OpenAPI fallback mode for diagnostics. It also normalizes token info/security data used by Telegram analysis commands. |
-| `src/monitor.ts` | Coordinates the polling loop, source filtering, watched-token filtering, and alert delivery. |
+| `src/monitor.ts` | Coordinates Telegram polling, per-chain market polling, source filtering, watched-token filtering, and alert delivery. |
 | `src/fast-growth-alert.ts` | Scores token momentum using volume, swaps, liquidity, price change, buy/sell pressure, rank improvement, and risk filters. |
 | `src/telegram-notifier.ts` | Sends Telegram messages and fetches Telegram updates. |
 | `src/telegram-command-handler.ts` | Handles `/status`, `/analyze`, `/track`, `/missed`, `/label`, `/review`, and `/help`, restricted to `TELEGRAM_CHAT_ID`. |
@@ -115,7 +115,7 @@ Before sending a high-confidence alert, the bot enriches that token with GMGN's 
 - Runtime state is in memory only. Restarting loses previous snapshots and cooldown history.
 - There are no automated unit tests yet.
 - GMGN response fields are typed defensively because the API can return numbers as strings.
-- Source validation depends primarily on GMGN `launchpad_platform`; the address suffix fallback is intentionally disabled by default because it is a heuristic.
+- Source validation depends primarily on GMGN `launchpad_platform`; it defaults to Pump.fun matching only for `sol`, while non-Solana chains default to all platforms unless chain-specific env overrides enable it. The address suffix fallback is intentionally disabled by default because it is a heuristic.
 - Wallet confidence starts in `learning` mode until enough previously labeled alerts exist.
 
 ## Improvement backlog

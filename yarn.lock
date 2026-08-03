@@ -174,10 +174,10 @@ get-tsconfig@^4.7.5:
   dependencies:
     resolve-pkg-maps "^1.0.0"
 
-gmgn-cli@1.5.0:
-  version "1.5.0"
-  resolved "https://registry.yarnpkg.com/gmgn-cli/-/gmgn-cli-1.5.0.tgz#9f43af71ff28646146d9c033413831d1ed9f8a50"
-  integrity sha512-f6kqNsZWjZ6Cfyopc1n1UJA6zKRFIhJa6iGcO0Bla22Ge884NDw835VB1XT2K4mMkCT4QRd7BjZgzhsxsMKdZQ==
+gmgn-cli@1.5.2:
+  version "1.5.2"
+  resolved "https://registry.yarnpkg.com/gmgn-cli/-/gmgn-cli-1.5.2.tgz#7b2e9d3980ad7482c60c87f6eacb39ec467c4493"
+  integrity sha512-zfNvmh27OHVG8X/Nlly6SCcJorGgivXt2lG56SMKbdpiG+qAyOsHWgeYGb0iJgunLak/HxG3vH8JBz4Kg7PDZA==
   dependencies:
     commander "^12.1.0"
     dotenv "^16.4.5"

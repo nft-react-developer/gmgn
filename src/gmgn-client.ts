@@ -8,6 +8,7 @@ export type TrendingToken = {
   name?: string;
   chain?: string;
   launchpad_platform?: string | string[];
+  launchpad?: string | string[];
   exchange?: string;
   rank?: number | string;
   hot_level?: number | string;
@@ -207,7 +208,7 @@ export class GmgnClient {
       console.warn(`[gmgn] openapi trending returned 0 tokens. response_shape=${describeResponseShape(data)}`);
     }
 
-    return tokens;
+    return tokens.map((token) => ({ ...token, chain: params.chain }));
   }
 
   private async getTrendingRankFromCli(params: {
@@ -249,9 +250,9 @@ export class GmgnClient {
         console.warn(`[gmgn] cli trending returned 0 tokens. response_shape=${describeResponseShape(body)}`);
       }
 
-      return tokens;
+      return tokens.map((token) => ({ ...token, chain: params.chain }));
     } catch (error) {
-      throw new Error(formatCliError(error, this.cliCommand));
+      throw new Error(formatCliError(error, this.cliCommand, params.chain));
     }
   }
 
@@ -397,7 +398,7 @@ function normalizeTrendingTokenLike(value: unknown, fallbackAddress?: string, in
     buys: readIntervalMetric(value, price, "buys", selectedInterval),
     sells: readIntervalMetric(value, price, "sells", selectedInterval),
     hot_level: value.hot_level ?? readMetric(price, "hot_level"),
-    launchpad_platform: value.launchpad_platform ?? value.platform,
+    launchpad_platform: value.launchpad_platform ?? value.launchpad ?? value.platform,
     price_change_percent: value.price_change_percent ??
       value.change ??
       calculatePriceChange(currentPrice, readMetric(price, `price_${selectedInterval}`)),
@@ -526,13 +527,13 @@ function describeResponseShape(value: unknown): string {
   return `object(keys=${Object.keys(value).slice(0, 20).join(",")})`;
 }
 
-function formatCliError(error: unknown, cliCommand: string): string {
+function formatCliError(error: unknown, cliCommand: string, chain: string): string {
   if (isNodeError(error) && error.code === "ENOENT") {
     return `GMGN CLI command not found: ${cliCommand}. Run yarn install so the local ./node_modules/.bin/gmgn-cli binary exists.`;
   }
 
   if (error instanceof SyntaxError) {
-    return `GMGN CLI returned non-JSON output. Run: ${cliCommand} market trending --chain sol --interval 1h --limit 3 --raw`;
+    return `GMGN CLI returned non-JSON output. Run: ${cliCommand} market trending --chain ${chain} --interval 1h --limit 3 --raw`;
   }
 
   if (error instanceof Error) {

@@ -1,6 +1,6 @@
 import type { AppConfig } from "./config.js";
 import type { TrendingToken } from "./gmgn-client.js";
-import type { TelegramMessage } from "./telegram-notifier.js";
+import { buildAddressCodeMessage, type TelegramMessage } from "./telegram-notifier.js";
 
 type ScoreBucket = {
   score: number;
@@ -94,11 +94,12 @@ export class FastGrowthDetector {
         continue;
       }
 
-      const previous = this.snapshots.get(address);
+      const tokenKey = toTokenKey(token);
+      const previous = this.snapshots.get(tokenKey);
       const current = toSnapshot(token, now);
       const diagnostic = analyzeFastGrowthToken(token, config, previous, now);
 
-      this.snapshots.set(address, current);
+      this.snapshots.set(tokenKey, current);
       evaluatedTokens.push(diagnostic);
 
       if (diagnostic.isNewToken) {
@@ -115,12 +116,12 @@ export class FastGrowthDetector {
         continue;
       }
 
-      if (this.isCoolingDown(address, config.fastGrowth.alertCooldownMs, now)) {
+      if (this.isCoolingDown(tokenKey, config.fastGrowth.alertCooldownMs, now)) {
         coolingDown.push(diagnostic);
         continue;
       }
 
-      this.lastAlertAt.set(address, now);
+      this.lastAlertAt.set(tokenKey, now);
       alerts.push({
         token,
         score: diagnostic.score,
@@ -142,10 +143,14 @@ export class FastGrowthDetector {
     };
   }
 
-  private isCoolingDown(address: string, cooldownMs: number, now: number): boolean {
-    const lastAlertAt = this.lastAlertAt.get(address);
+  private isCoolingDown(tokenKey: string, cooldownMs: number, now: number): boolean {
+    const lastAlertAt = this.lastAlertAt.get(tokenKey);
     return lastAlertAt !== undefined && now - lastAlertAt < cooldownMs;
   }
+}
+
+function toTokenKey(token: TrendingToken): string {
+  return `${token.chain ?? "unknown"}:${token.address.toLowerCase()}`;
 }
 
 export function analyzeFastGrowthToken(
@@ -381,35 +386,22 @@ function toSnapshot(token: TrendingToken, seenAt: number): TokenSnapshot {
 }
 
 export function formatFastGrowthAlert(alert: FastGrowthAlert): string {
-  return buildFastGrowthAlertText(alert);
+  return buildFastGrowthAlertText(alert, undefined, alert.token.chain ?? "sol");
 }
 
 export function formatFastGrowthAlertMessage(
   alert: FastGrowthAlert,
   walletConfidence?: WalletConfidenceSummary,
+  chain = alert.token.chain ?? "sol",
 ): TelegramMessage {
-  const text = buildFastGrowthAlertText(alert, walletConfidence);
-  const addressLine = `Address: ${alert.token.address}`;
-  const addressLineOffset = text.indexOf(addressLine);
-  const offset = addressLineOffset === -1 ? -1 : addressLineOffset + "Address: ".length;
-
-  return {
-    text,
-    ...(offset === -1
-      ? {}
-      : {
-          entities: [{
-            type: "code",
-            offset,
-            length: alert.token.address.length,
-          }],
-        }),
-  };
+  const text = buildFastGrowthAlertText(alert, walletConfidence, chain);
+  return buildAddressCodeMessage(text, [alert.token.address]);
 }
 
 function buildFastGrowthAlertText(
   alert: FastGrowthAlert,
   walletConfidence?: WalletConfidenceSummary,
+  chain = alert.token.chain ?? "sol",
 ): string {
   const token = alert.token;
   const symbol = token.symbol ?? "UNKNOWN";
@@ -427,7 +419,7 @@ function buildFastGrowthAlertText(
     `Liquidity: $${formatCompact(toNumber(token.liquidity))} | MCap: $${formatCompact(toNumber(token.market_cap))}`,
     formatWalletConfidence(walletConfidence),
     `Reasons: ${alert.reasons.join(", ")}`,
-    `GMGN: https://gmgn.ai/sol/token/${address}`,
+    `GMGN: https://gmgn.ai/${chain}/token/${address}`,
   ].filter((line) => line.length > 0).join("\n");
 }
 

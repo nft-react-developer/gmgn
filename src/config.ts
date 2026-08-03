@@ -1,3 +1,17 @@
+export type TrendingChain = "sol" | "bsc" | "base" | "eth" | "robinhood";
+
+export type TrendingProfile = {
+  chain: TrendingChain;
+  interval: "1m" | "5m" | "1h" | "6h" | "24h";
+  limit: number;
+  launchpadPlatforms: string[];
+  orderBy: string;
+  direction: "asc" | "desc";
+  requireLaunchpadMatch: boolean;
+  addressSuffixFallback: boolean;
+  fallbackAddressSuffix: string;
+};
+
 export type AppConfig = {
   gmgn: {
     apiKey: string;
@@ -24,16 +38,8 @@ export type AppConfig = {
     baseDelayMs: number;
     maxDelayMs: number;
   };
-  trending: {
-    chain: "sol" | "bsc" | "base" | "eth";
-    interval: "1m" | "5m" | "1h" | "6h" | "24h";
-    limit: number;
-    launchpadPlatforms: string[];
-    orderBy: string;
-    direction: "asc" | "desc";
-    requireLaunchpadMatch: boolean;
-    addressSuffixFallback: boolean;
-    fallbackAddressSuffix: string;
+  trending: TrendingProfile & {
+    profiles: TrendingProfile[];
   };
   fastGrowth: {
     minVolumeUsd: number;
@@ -71,6 +77,13 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     throw new ConfigError(missingKeys);
   }
 
+  const trendingProfiles = readTrendingProfiles(env);
+  const primaryTrendingProfile = trendingProfiles[0];
+
+  if (primaryTrendingProfile === undefined) {
+    throw new Error("Expected at least one trending profile");
+  }
+
   return {
     gmgn: {
       apiKey: env.GMGN_API_KEY as string,
@@ -98,15 +111,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       maxDelayMs: readIntegerInRange(env.RETRY_MAX_DELAY_MS, 5_000, 0, 300_000),
     },
     trending: {
-      chain: readEnum(env.TRENDING_CHAIN, ["sol", "bsc", "base", "eth"], "sol"),
-      interval: readEnum(env.TRENDING_INTERVAL, ["1m", "5m", "1h", "6h", "24h"], "1m"),
-      limit: readIntegerInRange(env.TRENDING_LIMIT, 50, 1, 100),
-      launchpadPlatforms: readCsv(env.TRENDING_PLATFORMS, ["Pump.fun"]),
-      orderBy: env.TRENDING_ORDER_BY?.trim() || "volume",
-      direction: readEnum(env.TRENDING_DIRECTION, ["asc", "desc"], "desc"),
-      requireLaunchpadMatch: readBoolean(env.REQUIRE_LAUNCHPAD_MATCH, true),
-      addressSuffixFallback: readBoolean(env.PUMPFUN_ADDRESS_SUFFIX_FALLBACK, false),
-      fallbackAddressSuffix: env.PUMPFUN_ADDRESS_SUFFIX?.trim() || "pump",
+      ...primaryTrendingProfile,
+      profiles: trendingProfiles,
     },
     fastGrowth: {
       minVolumeUsd: readNonNegativeNumber(env.MIN_VOLUME_USD, 10_000),
@@ -151,6 +157,93 @@ function isMissingEnvFileError(error: unknown): boolean {
 }
 
 const requiredKeys = ["GMGN_API_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"] as const;
+const TRENDING_CHAINS = ["sol", "bsc", "base", "eth", "robinhood"] as const;
+const TRENDING_INTERVALS = ["1m", "5m", "1h", "6h", "24h"] as const;
+
+export function isTrendingChain(value: string): value is TrendingChain {
+  return TRENDING_CHAINS.includes(value as TrendingChain);
+}
+
+function readTrendingProfiles(env: Record<string, string | undefined>): TrendingProfile[] {
+  const chains = readTrendingChains(env);
+  const useGlobalLaunchpadSettings = chains.length === 1;
+
+  return chains.map((chain) => {
+    const launchpadPlatformsValue = readLaunchpadPlatformsEnv(env, chain, useGlobalLaunchpadSettings);
+    const launchpadPlatforms = readCsv(launchpadPlatformsValue, defaultLaunchpadPlatforms(chain));
+    const hasConfiguredLaunchpadPlatforms = !isBlank(launchpadPlatformsValue);
+    const useGlobalFallback = shouldUseGlobalLaunchpadSettings(env, chain, useGlobalLaunchpadSettings);
+
+    return {
+      chain,
+      interval: readEnum(readChainEnv(env, "TRENDING_INTERVAL", chain), TRENDING_INTERVALS, "1m"),
+      limit: readIntegerInRange(readChainEnv(env, "TRENDING_LIMIT", chain), 50, 1, 100),
+      launchpadPlatforms,
+      orderBy: readChainEnv(env, "TRENDING_ORDER_BY", chain)?.trim() || "volume",
+      direction: readEnum(readChainEnv(env, "TRENDING_DIRECTION", chain), ["asc", "desc"], "desc"),
+      requireLaunchpadMatch: readBoolean(
+        readChainEnv(env, "REQUIRE_LAUNCHPAD_MATCH", chain, useGlobalFallback),
+        hasConfiguredLaunchpadPlatforms || chain === "sol",
+      ),
+      addressSuffixFallback: readBoolean(
+        readChainEnv(env, "PUMPFUN_ADDRESS_SUFFIX_FALLBACK", chain, useGlobalFallback),
+        false,
+      ),
+      fallbackAddressSuffix: readChainEnv(env, "PUMPFUN_ADDRESS_SUFFIX", chain, useGlobalFallback)?.trim() || "pump",
+    };
+  });
+}
+
+function readTrendingChains(env: Record<string, string | undefined>): TrendingChain[] {
+  const values = readCsv(env.TRENDING_CHAINS, [env.TRENDING_CHAIN?.trim() || "sol"]);
+  const uniqueChains: TrendingChain[] = [];
+
+  for (const value of values) {
+    const chain = readEnum(value, TRENDING_CHAINS, "sol");
+
+    if (!uniqueChains.includes(chain)) {
+      uniqueChains.push(chain);
+    }
+  }
+
+  return uniqueChains;
+}
+
+function readChainEnv(
+  env: Record<string, string | undefined>,
+  key: string,
+  chain: TrendingChain,
+  useGlobalFallback = true,
+): string | undefined {
+  return env[`${key}_${chain.toUpperCase()}`] ?? (useGlobalFallback ? env[key] : undefined);
+}
+
+function readLaunchpadPlatformsEnv(
+  env: Record<string, string | undefined>,
+  chain: TrendingChain,
+  useGlobalLaunchpadSettings: boolean,
+): string | undefined {
+  return env[`TRENDING_PLATFORMS_${chain.toUpperCase()}`] ??
+    (shouldUseGlobalLaunchpadSettings(env, chain, useGlobalLaunchpadSettings) ? env.TRENDING_PLATFORMS : undefined);
+}
+
+function shouldUseGlobalLaunchpadSettings(
+  env: Record<string, string | undefined>,
+  chain: TrendingChain,
+  useGlobalLaunchpadSettings: boolean,
+): boolean {
+  return useGlobalLaunchpadSettings &&
+    (chain === "sol" || !isSolDefaultLaunchpadList(env.TRENDING_PLATFORMS));
+}
+
+function isSolDefaultLaunchpadList(value: string | undefined): boolean {
+  const platforms = readCsv(value);
+  return platforms.length === 1 && platforms[0]?.toLowerCase() === "pump.fun";
+}
+
+function defaultLaunchpadPlatforms(chain: TrendingChain): string[] {
+  return chain === "sol" ? ["Pump.fun"] : [];
+}
 
 function isBlank(value: string | undefined): boolean {
   return value === undefined || value.trim().length === 0;

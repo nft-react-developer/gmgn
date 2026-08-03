@@ -1,12 +1,14 @@
-import type { AppConfig } from "./config.js";
+import { isTrendingChain, type AppConfig, type TrendingChain, type TrendingProfile } from "./config.js";
 import {
   analyzeFastGrowthToken,
   snapshotTrendingToken,
   type WalletConfidenceSummary,
 } from "./fast-growth-alert.js";
 import { GmgnClient, type TrendingToken } from "./gmgn-client.js";
+import { buildAddressCodeMessage, buildCodeMessage, type TelegramMessage } from "./telegram-notifier.js";
 import {
   TokenPerformanceStore,
+  type PerformanceStoreData,
   type AnalysisSource,
   type StoredAnalysis,
   type TokenLabel,
@@ -22,38 +24,41 @@ export class TokenPerformanceService {
     private readonly store: TokenPerformanceStore,
   ) {}
 
-  async analyze(address: string, source: AnalysisSource = "analyze-command"): Promise<StoredAnalysis> {
-    const analysis = await this.buildAnalysis(address, source);
+  async analyze(address: string, source: AnalysisSource = "analyze-command", chain: TrendingChain = this.config.trending.chain): Promise<StoredAnalysis> {
+    const analysis = await this.buildAnalysis(address, source, chain);
     await this.store.recordTrackedAnalysis(address, analysis);
     return analysis;
   }
 
-  async track(address: string, hours = this.config.analytics.defaultTrackHours): Promise<StoredAnalysis> {
+  async track(address: string, hours = this.config.analytics.defaultTrackHours, chain: TrendingChain = this.config.trending.chain): Promise<StoredAnalysis> {
     const now = new Date();
     const expiresAt = new Date(now.getTime() + hours * 60 * 60 * 1_000);
-    const analysis = await this.buildAnalysis(address, "track-command");
+    const analysis = await this.buildAnalysis(address, "track-command", chain);
 
-    await this.store.addTrackedToken(address, this.config.trending.chain, expiresAt, analysis);
+    await this.store.addTrackedToken(address, chain, expiresAt, analysis);
     return analysis;
   }
 
-  async markMissed(address: string): Promise<StoredAnalysis> {
-    const analysis = await this.buildAnalysis(address, "missed-command");
-    await this.store.recordMissedToken(address, this.config.trending.chain, analysis);
+  async markMissed(address: string, chain: TrendingChain = this.config.trending.chain): Promise<StoredAnalysis> {
+    const analysis = await this.buildAnalysis(address, "missed-command", chain);
+    await this.store.recordMissedToken(address, chain, analysis);
     return analysis;
   }
 
-  async label(address: string, label: TokenLabel): Promise<void> {
-    await this.store.setLabel(address, label);
+  async label(address: string, label: TokenLabel, chain: TrendingChain = this.config.trending.chain): Promise<void> {
+    await this.store.setLabel(address, chain, label);
   }
 
-  async recordAlertWalletIntelligence(token: TrendingToken): Promise<WalletConfidenceSummary> {
+  async recordAlertWalletIntelligence(
+    token: TrendingToken,
+    chain: TrendingChain = (token.chain as TrendingChain | undefined) ?? this.config.trending.chain,
+  ): Promise<WalletConfidenceSummary> {
     try {
       const holders = await withTimeout(
-        this.gmgn.getTokenTopHolders(this.config.trending.chain, token.address, 100),
+        this.gmgn.getTokenTopHolders(chain, token.address, 100),
         ALERT_WALLET_ENRICHMENT_TIMEOUT_MS,
       );
-      return this.store.recordAlertWallets(token.address, this.config.trending.chain, holders);
+      return this.store.recordAlertWallets(token.address, chain, holders);
     } catch (error) {
       return {
         score: undefined,
@@ -75,7 +80,8 @@ export class TokenPerformanceService {
 
     for (const trackedToken of trackedTokens) {
       try {
-        await this.analyze(trackedToken.address, "track-poll");
+        const chain = isTrendingChain(trackedToken.chain) ? trackedToken.chain : this.config.trending.chain;
+        await this.analyze(trackedToken.address, "track-poll", chain);
         refreshed += 1;
       } catch (error) {
         failed += 1;
@@ -86,51 +92,67 @@ export class TokenPerformanceService {
     return { refreshed, failed };
   }
 
-  private async buildAnalysis(address: string, source: AnalysisSource): Promise<StoredAnalysis> {
+  private async buildAnalysis(address: string, source: AnalysisSource, chain: TrendingChain): Promise<StoredAnalysis> {
     const now = new Date();
-    const token = await this.gmgn.getTokenProfile(this.config.trending.chain, address, this.config.trending.interval);
-    const previous = await this.store.getPreviousSnapshot(address);
+    const token = await this.gmgn.getTokenProfile(chain, address, this.getTrendingProfile(chain).interval);
+    const previous = await this.store.getPreviousSnapshot(address, chain);
     const diagnostic = analyzeFastGrowthToken(token, this.config, previous, now.getTime());
     const snapshot = snapshotTrendingToken(token, now.getTime());
 
     return toStoredAnalysis(token, diagnostic, snapshot, source, now);
   }
 
+  private getTrendingProfile(chain: TrendingChain): TrendingProfile {
+    return this.config.trending.profiles.find((profile) => profile.chain === chain) ?? this.config.trending;
+  }
+
   async formatReview(): Promise<string> {
     const data = await this.store.readSummary();
-    const now = Date.now();
-    const activeTracked = Object.values(data.trackedTokens).filter((token) => new Date(token.expiresAt).getTime() > now);
-    const rejectionCounts = new Map<string, number>();
+    return buildReview(data, this.config.analytics.storePath).text;
+  }
 
-    for (const analysis of data.analyses) {
-      for (const reason of analysis.rejectionReasons) {
-        rejectionCounts.set(reason, (rejectionCounts.get(reason) ?? 0) + 1);
-      }
+  async formatReviewMessage(): Promise<TelegramMessage> {
+    const data = await this.store.readSummary();
+    const review = buildReview(data, this.config.analytics.storePath);
+    return buildCodeMessage(review.text, review.codeValues);
+  }
+}
+
+function buildReview(data: PerformanceStoreData, storePath: string): { text: string; codeValues: string[] } {
+  const now = Date.now();
+  const activeTracked = Object.values(data.trackedTokens).filter((token) => new Date(token.expiresAt).getTime() > now);
+  const rejectionCounts = new Map<string, number>();
+
+  for (const analysis of data.analyses) {
+    for (const reason of analysis.rejectionReasons) {
+      rejectionCounts.set(reason, (rejectionCounts.get(reason) ?? 0) + 1);
     }
+  }
 
-    const topRejections = [...rejectionCounts.entries()]
-      .sort((left, right) => right[1] - left[1])
-      .slice(0, 5)
-      .map(([reason, count]) => `- ${reason}: ${count}`)
-      .join("\n");
+  const topRejections = [...rejectionCounts.entries()]
+    .sort((left, right) => right[1] - left[1])
+    .slice(0, 5)
+    .map(([reason, count]) => `- ${reason}: ${count}`)
+    .join("\n");
 
-    const labels = Object.values(data.labels).reduce<Record<TokenLabel, number>>(
-      (acc, label) => {
-        acc[label] += 1;
-        return acc;
-      },
-      { good: 0, bad: 0, noise: 0 },
-    );
-    const topGoodWallets = formatTopWallets(
-      Object.values(data.wallets).filter((wallet) => wallet.score >= 65),
-      "good",
-    );
-    const topBadWallets = formatTopWallets(
-      Object.values(data.wallets).filter((wallet) => wallet.score <= 35),
-      "risky",
-    );
+  const labels = Object.values(data.labels).reduce<Record<TokenLabel, number>>(
+    (acc, label) => {
+      acc[label] += 1;
+      return acc;
+    },
+    { good: 0, bad: 0, noise: 0 },
+  );
+  const topGoodWallets = formatTopWallets(
+    Object.values(data.wallets).filter((wallet) => wallet.score >= 65),
+    "good",
+  );
+  const topBadWallets = formatTopWallets(
+    Object.values(data.wallets).filter((wallet) => wallet.score <= 35),
+    "risky",
+  );
 
-    return [
+  return {
+    text: [
       "📊 Token performance review",
       `Tracked active: ${activeTracked.length}`,
       `Missed marked: ${data.missedTokens.length}`,
@@ -142,14 +164,15 @@ export class TokenPerformanceService {
       topRejections || "- none yet",
       "",
       "Top good wallets:",
-      topGoodWallets || "- none yet",
+      topGoodWallets.text || "- none yet",
       "",
       "Top risky wallets:",
-      topBadWallets || "- none yet",
+      topBadWallets.text || "- none yet",
       "",
-      `Store: ${this.config.analytics.storePath}`,
-    ].join("\n");
-  }
+      `Store: ${storePath}`,
+    ].join("\n"),
+    codeValues: [...topGoodWallets.addresses, ...topBadWallets.addresses],
+  };
 }
 
 export function formatAnalysisMessage(title: string, analysis: StoredAnalysis): string {
@@ -166,8 +189,12 @@ export function formatAnalysisMessage(title: string, analysis: StoredAnalysis): 
     `Liquidity: $${formatCompact(toNumber(token.liquidity))} | MCap: $${formatCompact(toNumber(token.marketCap))}`,
     `Rejected by: ${analysis.rejectionReasons.join(", ") || "none"}`,
     `Reasons: ${analysis.reasons.slice(0, 8).join(", ") || "none"}`,
-    `GMGN: https://gmgn.ai/sol/token/${token.address}`,
+    `GMGN: https://gmgn.ai/${token.chain ?? "sol"}/token/${token.address}`,
   ].join("\n");
+}
+
+export function formatAnalysisTelegramMessage(title: string, analysis: StoredAnalysis): TelegramMessage {
+  return buildAddressCodeMessage(formatAnalysisMessage(title, analysis), [analysis.token.address]);
 }
 
 export function parseTrackHours(value: string | undefined, fallback: number): number {
@@ -219,16 +246,19 @@ function formatTopWallets(
     tags: string[];
   }>,
   direction: "good" | "risky",
-): string {
+): { text: string; addresses: string[] } {
   const sorted = wallets
     .sort((left, right) => direction === "good" ? right.score - left.score : left.score - right.score)
     .slice(0, 5);
 
-  return sorted
-    .map((wallet) =>
-      `- ${shortAddress(wallet.address)} score=${wallet.score} seen=${wallet.tokensSeen} good=${wallet.goodTokens} bad=${wallet.badTokens} tags=${wallet.tags.slice(0, 4).join(",") || "none"}`,
-    )
-    .join("\n");
+  return {
+    text: sorted
+      .map((wallet) =>
+        `- ${wallet.address} score=${wallet.score} seen=${wallet.tokensSeen} good=${wallet.goodTokens} bad=${wallet.badTokens} tags=${wallet.tags.slice(0, 4).join(",") || "none"}`,
+      )
+      .join("\n"),
+    addresses: sorted.map((wallet) => wallet.address),
+  };
 }
 
 function shortAddress(address: string): string {

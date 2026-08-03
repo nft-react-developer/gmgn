@@ -1,4 +1,4 @@
-import type { AppConfig } from "./config.js";
+import type { AppConfig, TrendingProfile } from "./config.js";
 import {
   FastGrowthDetector,
   type FastGrowthScan,
@@ -42,7 +42,15 @@ export async function startMonitor(config: AppConfig): Promise<void> {
       await telegramCommandHandler.handlePendingCommands();
     }),
     runLoop("gmgn market", config.monitor.pollIntervalMs, async () => {
-      await collectMonitoringSnapshot(gmgn, telegram, fastGrowthDetector, tokenPerformance, config);
+      for (const profile of config.trending.profiles) {
+        try {
+          await collectMonitoringSnapshot(gmgn, telegram, fastGrowthDetector, tokenPerformance, config, profile);
+        } catch (error) {
+          console.error(formatRuntimeError(`gmgn market:${profile.chain}`, error));
+        }
+      }
+
+      await refreshTrackedTokens(tokenPerformance);
     }),
   ]);
 }
@@ -73,26 +81,29 @@ async function collectMonitoringSnapshot(
   fastGrowthDetector: FastGrowthDetector,
   tokenPerformance: TokenPerformanceService,
   config: AppConfig,
+  profile: TrendingProfile,
 ): Promise<void> {
   const tokens = await gmgn.getTrendingRank({
-    chain: config.trending.chain,
-    interval: config.trending.interval,
-    limit: config.trending.limit,
-    orderBy: config.trending.orderBy,
-    direction: config.trending.direction,
+    chain: profile.chain,
+    interval: profile.interval,
+    limit: profile.limit,
+    orderBy: profile.orderBy,
+    direction: profile.direction,
   });
 
-  const sourceValidatedTokens = filterByLaunchpadSource(tokens, config);
+  const sourceValidatedTokens = filterByLaunchpadSource(tokens, profile);
   const filteredTokens = filterWatchedTokens(sourceValidatedTokens, config.monitor.watchedTokenAddresses);
   const scan = fastGrowthDetector.scanTokens(filteredTokens, config);
 
-  logMonitoringSnapshot(tokens, sourceValidatedTokens, filteredTokens, scan, config);
+  logMonitoringSnapshot(tokens, sourceValidatedTokens, filteredTokens, scan, config, profile);
 
   for (const alert of scan.alerts) {
-    const walletConfidence = await tokenPerformance.recordAlertWalletIntelligence(alert.token);
-    await telegram.sendMessage(formatFastGrowthAlertMessage(alert, walletConfidence));
+    const walletConfidence = await tokenPerformance.recordAlertWalletIntelligence(alert.token, profile.chain);
+    await telegram.sendMessage(formatFastGrowthAlertMessage(alert, walletConfidence, profile.chain));
   }
+}
 
+async function refreshTrackedTokens(tokenPerformance: TokenPerformanceService): Promise<void> {
   const trackedRefresh = await tokenPerformance.refreshTrackedTokens();
   if (trackedRefresh.refreshed > 0 || trackedRefresh.failed > 0) {
     console.info(
@@ -107,10 +118,12 @@ function logMonitoringSnapshot(
   filteredTokens: TrendingToken[],
   scan: FastGrowthScan,
   config: AppConfig,
+  profile: TrendingProfile,
 ): void {
   console.info(
     [
       "[monitor:gmgn market] snapshot",
+      `chain=${profile.chain}`,
       `source=${config.gmgn.marketSource}`,
       "server_filters=off",
       `gmgn=${gmgnTokens.length}`,
@@ -127,7 +140,7 @@ function logMonitoringSnapshot(
 
   logTokenSamples("raw GMGN sample", gmgnTokens.slice(0, 5), formatTokenForLog);
   logTokenSamples("launchpad dropped", getDroppedTokens(gmgnTokens, sourceValidatedTokens).slice(0, 5), (token) =>
-    `${formatTokenForLog(token)} reason=launchpad mismatch allowed=${config.trending.launchpadPlatforms.join(",")}`,
+    `${formatTokenForLog(token)} reason=launchpad mismatch allowed=${profile.launchpadPlatforms.join(",")}`,
   );
 
   if (config.monitor.watchedTokenAddresses.length > 0) {
@@ -163,12 +176,13 @@ function logTokenSamples<TValue>(
 }
 
 function getDroppedTokens(source: TrendingToken[], kept: TrendingToken[]): TrendingToken[] {
-  const keptAddresses = new Set(kept.map((token) => token.address.toLowerCase()));
-  return source.filter((token) => !keptAddresses.has(token.address.toLowerCase()));
+  const keptTokens = new Set(kept.map(toTokenKey));
+  return source.filter((token) => !keptTokens.has(toTokenKey(token)));
 }
 
 function formatTokenForLog(token: TrendingToken): string {
   return [
+    token.chain ?? "unknown",
     token.symbol ?? "UNKNOWN",
     shortAddress(token.address),
     `platform=${formatLaunchpadPlatforms(token.launchpad_platform)}`,
@@ -210,12 +224,11 @@ function formatLaunchpadPlatforms(value: string | string[] | undefined): string 
 
 function buildStartupMessage(config: AppConfig): string {
   return [
-    "GMGN Solana monitor started.",
+    "GMGN monitor started.",
     `Poll interval: ${config.monitor.pollIntervalMs}ms.`,
     `Command poll interval: ${config.monitor.commandPollIntervalMs}ms.`,
     formatWatchlistMode(config.monitor.watchedTokenAddresses),
-    `Trending: ${config.trending.chain} ${config.trending.interval} ${config.trending.launchpadPlatforms.join(", ")}.`,
-    `Launchpad validation: ${config.trending.requireLaunchpadMatch ? "enabled" : "disabled"}.`,
+    `Trending profiles: ${config.trending.profiles.map(formatTrendingProfile).join(" | ")}.`,
     `Fast growth: min volume $${config.fastGrowth.minVolumeUsd}, min swaps ${config.fastGrowth.minSwaps}.`,
     `Token analytics store: ${config.analytics.storePath}.`,
     "Commands: /status, /analyze, /track, /missed, /label, /review.",
@@ -251,16 +264,16 @@ function filterWatchedTokens(
   }
 
   const watched = new Set(watchedTokenAddresses.map((address) => address.toLowerCase()));
-  return tokens.filter((token) => watched.has(token.address.toLowerCase()));
+  return tokens.filter((token) => watched.has(token.address.toLowerCase()) || watched.has(toTokenKey(token)));
 }
 
-function filterByLaunchpadSource(tokens: TrendingToken[], config: AppConfig): TrendingToken[] {
-  if (!config.trending.requireLaunchpadMatch) {
+function filterByLaunchpadSource(tokens: TrendingToken[], profile: TrendingProfile): TrendingToken[] {
+  if (!profile.requireLaunchpadMatch) {
     return tokens;
   }
 
   const allowedPlatforms = new Set(
-    config.trending.launchpadPlatforms.map((platform) => normalizeLaunchpadPlatform(platform)),
+    profile.launchpadPlatforms.map((platform) => normalizeLaunchpadPlatform(platform)),
   );
 
   return tokens.filter((token) => {
@@ -270,11 +283,11 @@ function filterByLaunchpadSource(tokens: TrendingToken[], config: AppConfig): Tr
       return true;
     }
 
-    if (!config.trending.addressSuffixFallback) {
+    if (!profile.addressSuffixFallback) {
       return false;
     }
 
-    return token.address.toLowerCase().endsWith(config.trending.fallbackAddressSuffix.toLowerCase());
+    return token.address.toLowerCase().endsWith(profile.fallbackAddressSuffix.toLowerCase());
   });
 }
 
@@ -292,4 +305,20 @@ function normalizeLaunchpadPlatforms(value: string | string[] | undefined): stri
 
 function normalizeLaunchpadPlatform(value: string): string {
   return value.trim().toLowerCase();
+}
+
+function formatConfiguredLaunchpads(platforms: string[]): string {
+  return platforms.length === 0 ? "all platforms" : platforms.join(", ");
+}
+
+function formatTrendingProfile(profile: TrendingProfile): string {
+  return [
+    `${profile.chain}/${profile.interval}`,
+    formatConfiguredLaunchpads(profile.launchpadPlatforms),
+    `launchpad=${profile.requireLaunchpadMatch ? "on" : "off"}`,
+  ].join(" ");
+}
+
+function toTokenKey(token: TrendingToken): string {
+  return `${token.chain ?? "unknown"}:${token.address.toLowerCase()}`;
 }

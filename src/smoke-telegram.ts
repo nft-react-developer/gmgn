@@ -10,7 +10,7 @@ async function main(): Promise<void> {
     config.retry,
   );
 
-  await notifier.sendMessage("GMGN Solana monitor Telegram smoke test OK.");
+  await notifier.sendMessage("GMGN monitor Telegram smoke test OK.");
   console.log("Telegram smoke test sent.");
 }
 
