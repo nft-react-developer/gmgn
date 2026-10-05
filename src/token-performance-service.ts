@@ -73,6 +73,14 @@ export class TokenPerformanceService {
     }
   }
 
+  async getAlertRepeatCount(address: string, chain: string): Promise<number> {
+    return this.store.getAlertRepeatCount(address, chain, this.config.analytics.alertHistoryTtlMs);
+  }
+
+  async recordAlertSent(address: string, chain: string): Promise<void> {
+    await this.store.recordAlertSent(address, chain, this.config.analytics.alertHistoryTtlMs);
+  }
+
   async refreshTrackedTokens(): Promise<{ refreshed: number; failed: number }> {
     const trackedTokens = await this.store.getActiveTrackedTokens();
     let refreshed = 0;

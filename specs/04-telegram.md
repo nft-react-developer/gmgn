@@ -1,0 +1,125 @@
+---
+module: telegram
+path: src/telegram-notifier.ts, src/telegram-command-handler.ts
+updated: 2026-10-05
+---
+
+## Purpose
+
+Two modules that implement the bot's entire Telegram layer:
+
+- `src/telegram-notifier.ts`: minimal HTTP client over the Telegram Bot API (native fetch, no SDK). Exposes `TelegramNotifier` (message sending, command registration, update polling) and helpers to build messages with `code` entities (addresses copyable with one tap).
+- `src/telegram-command-handler.ts`: application layer that polls incoming commands, validates the authorized `chat_id`, parses the text, and dispatches to the handlers (`/status`, `/analyze`, `/track`, `/missed`, `/label`, `/review`, `/help`), delegating the actual analysis to `TokenPerformanceService`.
+
+They do not use real Telegram long polling (`timeout: 0`, short polling in a loop); the frequency is controlled by `COMMAND_POLL_INTERVAL_MS`.
+
+## Public API
+
+### `src/telegram-notifier.ts`
+
+Exported types:
+
+- `TelegramUpdate` (`src/telegram-notifier.ts:3`): `{ update_id: number; message?: { text?: string; chat: { id: number | string } } }` — deliberate subset of Telegram's real update; text messages only.
+- `TelegramBotCommand` (`src/telegram-notifier.ts:13`): `{ command: string; description: string }`.
+- `TelegramMessageEntity` (`src/telegram-notifier.ts:18`): `{ type: "code"; offset: number; length: number }` — only `code` entities are supported.
+- `TelegramMessage` (`src/telegram-notifier.ts:24`): `{ text: string; entities?: TelegramMessageEntity[] }`.
+
+Class `TelegramNotifier` (`src/telegram-notifier.ts:35`):
+
+- `constructor(botToken: string, chatId: string, apiBaseUrl: string, retryPolicy: RetryPolicy)` — everything by injection; reads no env or globals.
+- `sendMessage(message: string | TelegramMessage): Promise<void>` (`src/telegram-notifier.ts:43`) — sends to the configured `chatId` (the operator's chat).
+- `sendMessageToChat(chatId: string, message): Promise<void>` (`src/telegram-notifier.ts:75`) — variant with explicit chat; **not used by the command handler** (commands always reply to the configured chat, not to the sender). Potentially used by other modules; today in the repo only `sendMessage` is consumed.
+- `setMyCommands(commands: TelegramBotCommand[]): Promise<void>` (`src/telegram-notifier.ts:47`) — POST to `setMyCommands` with `commands` in JSON.
+- `getUpdates(offset?: number): Promise<TelegramUpdate[]>` (`src/telegram-notifier.ts:100`) — POST to `getUpdates` with `offset`, `timeout: 0`, and `allowed_updates: ["message"]`. Throws `Error` if `body.ok` is false or `result` is undefined (`src/telegram-notifier.ts:123`).
+
+Exported functions:
+
+- `buildCodeMessage(text: string, values: string[]): TelegramMessage` (`src/telegram-notifier.ts:131`) — marks **all occurrences** of each value (deduplicated, empty values filtered out) as a `code` entity. Used by `/review`.
+- `buildAddressCodeMessage(text: string, addresses: string[]): TelegramMessage` (`src/telegram-notifier.ts:140`) — same, but searches each address only within `Address: <address>` lines; the offset points to the address, not the prefix. Used by `/track`, `/analyze`, `/missed` (via `formatAnalysisTelegramMessage`).
+
+### `src/telegram-command-handler.ts`
+
+- `TELEGRAM_BOT_COMMANDS: TelegramBotCommand[]` (`src/telegram-command-handler.ts:12`) — list of the 7 commands with their descriptions; single source of truth for `setMyCommands` and `/help`.
+- `class TelegramCommandHandler` (`src/telegram-command-handler.ts:22`):
+  - `constructor(telegram: TelegramNotifier, config: AppConfig, tokenPerformance: TokenPerformanceService)`.
+  - `discardPendingUpdates(): Promise<void>` (`src/telegram-command-handler.ts:31`) — makes a `getUpdates()` without offset and advances the internal offset, discarding commands accumulated while the bot was down.
+  - `handlePendingCommands(): Promise<void>` (`src/telegram-command-handler.ts:36`) — main loop: fetch, offset advance, chat filter, parsing, and dispatch.
+
+Relevant **non-exported** helper functions: `buildStatusMessage`, `buildHelpMessage`, `shortAddress` (`src/telegram-command-handler.ts:195` — truncates to `AAAA…ZZZZ` if >12 chars), `parseOptionalChain` (`:215`), `isTrendingChainValue` (`:224`), `formatError`.
+
+## Internal behavior
+
+### Polling loop and offset
+
+1. `handlePendingCommands` calls `getUpdates(nextUpdateId)` (`src/telegram-command-handler.ts:37`). On the first run, `nextUpdateId` is `undefined` and the field is omitted from the payload (Telegram returns updates starting from the last unconfirmed one).
+2. `advanceOffset` (`src/telegram-command-handler.ts:59`) updates `nextUpdateId = Math.max(nextUpdateId ?? 0, update_id + 1)` **before** processing the updates, even if they later fail. This guarantees at-most-once: a command that throws is not retried on the next poll.
+3. `getUpdates` uses `timeout: 0` (`src/telegram-notifier.ts:111`): there is no long polling; each call is an immediate HTTP request, and the rate is set by the `runLoop` loop with `commandPollIntervalMs` (`src/monitor.ts:40-43`).
+4. Errors from a command are caught per update (`src/telegram-command-handler.ts:51-55`) and reported to the chat as `Command failed: <message>`; the command loop never dies from a bad command (the `runLoop` in `monitor.ts:66` isolates the rest).
+
+### Startup (in `monitor.ts`, not in these modules)
+
+`startMonitor` (`src/monitor.ts:14`) orders: `setMyCommands(TELEGRAM_BOT_COMMANDS)` → startup message → `discardPendingUpdates()` → parallel loops. Command registration is wrapped in try/catch with only a `console.warn` (`src/monitor.ts:58-64`): if Telegram fails at startup, the bot keeps running but without the autocomplete menu.
+
+### Parsing and dispatch
+
+`handleAllowedCommand` (`src/telegram-command-handler.ts:69`):
+
+- Silently ignores any text that does not start with `/`.
+- Normalizes: `parts = text.trim().split(/\s+/)`, `command = parts[0].split("@")[0].toLowerCase()` — supports commands addressed to bots in groups (`/status@myBot`) and uppercase (`/STATUS`). **Gotcha**: `trim()` is applied after `startsWith("/")`, so a text like `" /status"` (leading space) is not treated as a command.
+- Arguments: `args = parts.slice(1)`, with no format validation beyond what each handler performs.
+
+Authorization (`isAllowedChat`, `src/telegram-command-handler.ts:65`): `String(chat.id) === config.telegram.chatId`. Unauthorized chats are discarded in **absolute silence**: nothing is replied, not even a "not authorized" message (anti-bot-enumeration). Since all sends use `sendMessage` (fixed chat), even a handler invoked from an authorized chat always replies to the configured chat.
+
+### Handlers
+
+- `/status` (`src/telegram-command-handler.ts:78`): static status message: trending profiles (chain, interval, launchpads or "all platforms"), `pollIntervalMs`, `minVolumeUsd`, `minSwaps`, `analytics.storePath`. **Note**: hardcodes `"GMGN monitor status: running"`; it does not reflect the real state of the market loop.
+- `/analyze <addr> [chain]` (`:83`): validates args, calls `tokenPerformance.analyze(address, "analyze-command", chain)` and replies with `formatAnalysisTelegramMessage("🔎 Token analysis", analysis)` (address as a `code` entity). If the chain is invalid or the address is missing, replies with `Usage: …`.
+- `/track <addr> [hours] [chain]` (`:88`): ambiguous positional parsing of `args[1]` — if it is a valid chain, it is interpreted as chain and `hours` falls back to the default; if not, it is interpreted as hours via `parseTrackHours` (numeric >0, otherwise fallback, `src/token-performance-service.ts:200`). Replies with confirmation + initial analysis using `buildAddressCodeMessage(text, [address, analysis.token.address])` — marks both the entered address and the one normalized by GMGN if they differ.
+- `/missed <addr> [chain]` (`:93`): `tokenPerformance.markMissed(...)` and confirmation with full analysis.
+- `/label <addr> good|bad|noise [chain]` (`:98`): validates the label with `isTokenLabel` from `token-performance-store`; if invalid, replies with Usage. `tokenPerformance.label(...)` returns no analysis, so the confirmation only says `Saved label <label> for <chain>:<shortAddr>`.
+- `/review` (`:103`): `tokenPerformance.formatReviewMessage()` — summary with `code` entities over the top good/risky wallets.
+- `/help` (`:108`): list generated from `TELEGRAM_BOT_COMMANDS`, so it never goes out of sync with the registered menu.
+- Unknown command: falls through the chained if-else with no reply → silence.
+
+### `code` entities
+
+Telegram requires offsets in **UTF-16 units**, and the code uses `String.prototype.indexOf` (also UTF-16 in JS), so emojis like 🔎/📌/📊 count as 2 units and the offsets remain correct. `findCodeEntities`/`findAddressLineCodeEntities` (`src/telegram-notifier.ts:149-187`) deduplicate values, filter out empty strings, find all occurrences (`indexOf` loop with fromIndex), and sort by offset. If there are no matches, `entities` is omitted from the payload (`{...(entities.length === 0 ? {} : { entities })}`) instead of sending an empty array. **Note**: if two distinct values overlap in the text, the entities overlap and Telegram rejects the request (`400: can't parse entities`) — this does not happen today because only addresses are passed.
+
+## Dependencies and integration
+
+Used by:
+
+- `src/monitor.ts:9-10` (imports `TelegramNotifier`, `TELEGRAM_BOT_COMMANDS`, `TelegramCommandHandler`).
+- `src/token-performance-service.ts:8` (imports `buildAddressCodeMessage`, `buildCodeMessage`, `TelegramMessage` to format responses).
+- `src/smoke-telegram.ts:2` (manual smoke test of the notifier).
+
+They call:
+
+- Telegram Bot API (`apiBaseUrl`, default `https://api.telegram.org`): `sendMessage`, `setMyCommands`, `getUpdates` — all POST with `content-type: application/json` and retry with backoff (`withRetry`, `HttpRequestError` from `src/retry.js`).
+- `TokenPerformanceService` (`src/token-performance-service.ts:20`): `analyze`, `track`, `markMissed`, `label`, `formatReviewMessage`; also pure functions `formatAnalysisMessage`, `formatAnalysisTelegramMessage`, `parseTrackHours`. Handlers do not touch `GmgnClient` directly: all GMGN access goes through the service (`getTokenProfile` internally).
+- `src/config.ts`: `AppConfig` (telegram, trending, fastGrowth, monitor, analytics) and guards `isTrendingChain` / `TrendingChain` to validate the chain argument.
+- `src/token-performance-store.ts`: only the type-guard `isTokenLabel`.
+
+Typical data flow (`/analyze`): update text → address/chain parsing → `TokenPerformanceService.analyze` → `GmgnClient.getTokenProfile(chain, address)` → score with `analyzeFastGrowthToken` → persistence in the JSON store → `formatAnalysisTelegramMessage` → `sendMessage` to the configured chat.
+
+## Related configuration
+
+Read in `src/config.ts`, consumed by these modules via `AppConfig`:
+
+- `TELEGRAM_BOT_TOKEN` (required, `src/config.ts:95`) — interpolated into the URL as `/bot<token>/…`; never logged (envs are validated without printing secrets).
+- `TELEGRAM_CHAT_ID` (required, `src/config.ts:96`) — the only authorized chat; comparison by string.
+- `TELEGRAM_API_BASE_URL` (optional, default `https://api.telegram.org`, `src/config.ts:97`) — allows pointing to a compatible proxy API.
+- `COMMAND_POLL_INTERVAL_MS` (default 5000, `src/config.ts:101`) — frequency of the command loop in `monitor.ts`.
+- `TRENDING_CHAIN` (or `TRENDING_CHAINS`) — default chain for commands when `[chain]` is not passed.
+- `DEFAULT_TRACK_HOURS` — hours fallback in `/track`.
+- `TOKEN_ANALYTICS_STORE_PATH` — shown in `/status` and in `/track`/`/review` messages.
+
+## Edge cases and known risks
+
+- **At-most-once with offset**: `advanceOffset` runs before processing, so if a handler fails after the offset was advanced, the command is lost (only the generic `Command failed:` remains if the failure happened during the handler; a network failure between `getUpdates` and processing discards it without notice).
+- **`discardPendingUpdates` confirms nothing**: it makes a single `getUpdates()` without offset. If Telegram returns paginated results (internal limit of 100 updates), some updates remain undiscarded. In practice irrelevant for a single-operator bot.
+- **`sendMessage` HTTP 4xx retries**: `sendMessage` only throws `HttpRequestError` on `!response.ok`; the JSON body with `ok:false` (e.g., message too long, invalid entities) is **not checked** — unlike `setMyCommands`/`getUpdates`, which do validate `body.ok`. A `200 {ok:false}` response is considered silent success. **Ambiguity**: it looks like an omission, not a deliberate decision.
+- **`timeout: 0` + `withRetry`**: if the Telegram API is slow or rate-limits, each command poll can chain retries and shift the loop; there is no request timeout of its own (it depends on the runtime's default fetch timeout).
+- **Exact-string authorization**: `String(chat.id) === chatId` — a large numeric `chatId` in `.env` must match textually what Telegram returns; no trim or normalization.
+- **UTF-16 offsets**: correct today (the whole pipeline is JS), but fragile if the text is transformed elsewhere (e.g., NFC/NFD does not apply to base58/hex addresses, but does apply to symbols with accents).
+- **`/track` with non-numeric hours**: `/track <addr> abc` uses `abc` as hours → `parseTrackHours` silently falls back to the default, and then `abc` is not a chain → chain also defaults; the user receives no notice that their argument was ignored.

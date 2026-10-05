@@ -103,14 +103,21 @@ export type WalletRegistryEntry = {
   avgSupplyHeld: number;
 };
 
+export type AlertHistoryEntry = {
+  count: number;
+  firstAlertAt: string;
+  lastAlertAt: string;
+};
+
 export type PerformanceStoreData = {
-  version: 2;
+  version: 3;
   trackedTokens: Record<string, TrackedTokenRecord>;
   missedTokens: MissedTokenRecord[];
   labels: Record<string, TokenLabel>;
   analyses: StoredAnalysis[];
   tokenWallets: Record<string, TokenWalletSnapshotRecord>;
   wallets: Record<string, WalletRegistryEntry>;
+  alertHistory: Record<string, AlertHistoryEntry>;
 };
 
 const MAX_ANALYSES_PER_TOKEN = 120;
@@ -242,6 +249,26 @@ export class TokenPerformanceStore {
   async getActiveTrackedTokens(now = new Date()): Promise<TrackedTokenRecord[]> {
     const data = await this.readCurrent();
     return Object.values(data.trackedTokens).filter((token) => new Date(token.expiresAt).getTime() > now.getTime());
+  }
+
+  async getAlertRepeatCount(address: string, chain: string, ttlMs: number, now = Date.now()): Promise<number> {
+    const data = await this.readCurrent();
+    const entry = data.alertHistory[normalizeTokenKey(address, chain)];
+    return isAlertEntryActive(entry, ttlMs, now) ? entry.count : 0;
+  }
+
+  async recordAlertSent(address: string, chain: string, ttlMs: number, now = Date.now()): Promise<void> {
+    await this.update((data) => {
+      const key = normalizeTokenKey(address, chain);
+      const existing = data.alertHistory[key];
+      const count = isAlertEntryActive(existing, ttlMs, now) ? existing.count : 0;
+
+      data.alertHistory[key] = {
+        count: count + 1,
+        firstAlertAt: count === 0 || existing === undefined ? new Date(now).toISOString() : existing.firstAlertAt,
+        lastAlertAt: new Date(now).toISOString(),
+      };
+    });
   }
 
   async readSummary(): Promise<PerformanceStoreData> {
@@ -558,13 +585,14 @@ function normalizeStore(data: Partial<PerformanceStoreData>): PerformanceStoreDa
   const trackedTokens = normalizeTrackedTokens(data.trackedTokens ?? {});
   const tokenWallets = normalizeTokenWallets(data.tokenWallets ?? {});
   const normalized: PerformanceStoreData = {
-    version: 2,
+    version: 3,
     trackedTokens,
     missedTokens: normalizeMissedTokens(data.missedTokens ?? []),
     labels: normalizeLabels(data.labels ?? {}, trackedTokens, tokenWallets),
     analyses: normalizeAnalyses(data.analyses ?? []),
     tokenWallets,
     wallets: data.wallets ?? {},
+    alertHistory: normalizeAlertHistory(data.alertHistory ?? {}),
   };
 
   if (Object.keys(normalized.tokenWallets).length > 0) {
@@ -666,13 +694,14 @@ function normalizeTokenWallets(records: Record<string, TokenWalletSnapshotRecord
 
 function emptyStore(): PerformanceStoreData {
   return {
-    version: 2,
+    version: 3,
     trackedTokens: {},
     missedTokens: [],
     labels: {},
     analyses: [],
     tokenWallets: {},
     wallets: {},
+    alertHistory: {},
   };
 }
 
@@ -695,6 +724,33 @@ function normalizeTokenKey(address: string, chain: string | undefined): string {
 
 function isChainQualifiedTokenKey(key: string): boolean {
   return key.includes(":");
+}
+
+function normalizeAlertHistory(records: Record<string, AlertHistoryEntry>): Record<string, AlertHistoryEntry> {
+  const normalized: Record<string, AlertHistoryEntry> = {};
+
+  for (const [key, entry] of Object.entries(records)) {
+    const normalizedKey = isChainQualifiedTokenKey(key) ? key.toLowerCase() : normalizeTokenKey(key, "sol");
+    normalized[normalizedKey] = entry;
+  }
+
+  return normalized;
+}
+
+function isAlertEntryActive(
+  entry: AlertHistoryEntry | undefined,
+  ttlMs: number,
+  now: number,
+): entry is AlertHistoryEntry {
+  if (entry === undefined) {
+    return false;
+  }
+
+  if (ttlMs <= 0) {
+    return true;
+  }
+
+  return now - new Date(entry.lastAlertAt).getTime() <= ttlMs;
 }
 
 function toNumber(value: unknown): number {

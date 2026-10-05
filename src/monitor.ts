@@ -98,8 +98,10 @@ async function collectMonitoringSnapshot(
   logMonitoringSnapshot(tokens, sourceValidatedTokens, filteredTokens, scan, config, profile);
 
   for (const alert of scan.alerts) {
-    const walletConfidence = await tokenPerformance.recordAlertWalletIntelligence(alert.token, profile.chain);
-    await telegram.sendMessage(formatFastGrowthAlertMessage(alert, walletConfidence, profile.chain));
+    const repeatCount = await tokenPerformance.getAlertRepeatCount(alert.token.address, profile.chain);
+    await tokenPerformance.recordAlertWalletIntelligence(alert.token, profile.chain);
+    await telegram.sendMessage(formatFastGrowthAlertMessage(alert, profile.chain, repeatCount));
+    await tokenPerformance.recordAlertSent(alert.token.address, profile.chain);
   }
 }
 

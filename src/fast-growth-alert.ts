@@ -385,87 +385,45 @@ function toSnapshot(token: TrendingToken, seenAt: number): TokenSnapshot {
   };
 }
 
-export function formatFastGrowthAlert(alert: FastGrowthAlert): string {
-  return buildFastGrowthAlertText(alert, undefined, alert.token.chain ?? "sol");
+export function formatFastGrowthAlert(alert: FastGrowthAlert, repeatCount?: number): string {
+  return buildFastGrowthAlertText(alert, alert.token.chain ?? "sol", repeatCount);
 }
 
 export function formatFastGrowthAlertMessage(
   alert: FastGrowthAlert,
-  walletConfidence?: WalletConfidenceSummary,
   chain = alert.token.chain ?? "sol",
+  repeatCount?: number,
 ): TelegramMessage {
-  const text = buildFastGrowthAlertText(alert, walletConfidence, chain);
+  const text = buildFastGrowthAlertText(alert, chain, repeatCount);
   return buildAddressCodeMessage(text, [alert.token.address]);
 }
 
-function buildFastGrowthAlertText(
-  alert: FastGrowthAlert,
-  walletConfidence?: WalletConfidenceSummary,
-  chain = alert.token.chain ?? "sol",
-): string {
+function buildFastGrowthAlertText(alert: FastGrowthAlert, chain: string, repeatCount?: number): string {
   const token = alert.token;
   const symbol = token.symbol ?? "UNKNOWN";
   const name = token.name ? ` (${token.name})` : "";
   const address = token.address;
 
   return [
-    "🚀 Fast growth alert",
+    `🚀 Fast growth alert${formatAlertRepeatMarker(repeatCount)}`,
     `${symbol}${name}`,
     `Address: ${address}`,
     `Platform: ${formatLaunchpadPlatforms(token.launchpad_platform)}`,
-    `Rank: ${token.rank ?? "n/a"} | Score: ${alert.score}`,
-    formatBreakdown(alert.breakdown),
-    `Volume: $${formatCompact(toNumber(token.volume))} | Swaps: ${toNumber(token.swaps)}`,
-    `Liquidity: $${formatCompact(toNumber(token.liquidity))} | MCap: $${formatCompact(toNumber(token.market_cap))}`,
-    formatWalletConfidence(walletConfidence),
-    `Reasons: ${alert.reasons.join(", ")}`,
+    `Volume: $${formatCompact(toNumber(token.volume))} | MCap: $${formatCompact(toNumber(token.market_cap))}`,
     `GMGN: https://gmgn.ai/${chain}/token/${address}`,
   ].filter((line) => line.length > 0).join("\n");
 }
 
-function formatWalletConfidence(summary: WalletConfidenceSummary | undefined): string {
-  if (summary === undefined) {
+function formatAlertRepeatMarker(repeatCount: number | undefined): string {
+  if (repeatCount === undefined || repeatCount <= 0) {
     return "";
   }
 
-  if (summary.unavailableReason !== undefined) {
-    return `Wallet confidence: unavailable (${summary.unavailableReason})`;
+  if (repeatCount > 5) {
+    return " (+more)";
   }
 
-  if (summary.level === "unknown") {
-    return [
-      "Wallet confidence: learning",
-      `Known wallets: ${summary.knownWallets}`,
-      `Risky wallets: ${summary.riskyWallets}`,
-    ].join(" | ");
-  }
-
-  return [
-    `Wallet confidence: ${summary.level.toUpperCase()} ${summary.score}/100`,
-    `Known good: ${summary.knownGoodWallets}`,
-    `Known bad: ${summary.knownBadWallets}`,
-    `Risky: ${summary.riskyWallets}`,
-    formatTopKnownWallets(summary),
-  ].filter((part) => part.length > 0).join(" | ");
-}
-
-function formatTopKnownWallets(summary: WalletConfidenceSummary): string {
-  if (summary.topKnownWallets.length === 0) {
-    return "";
-  }
-
-  return `Top known: ${summary.topKnownWallets
-    .slice(0, 3)
-    .map((wallet) => `${shortAddress(wallet.address)} ${wallet.score}`)
-    .join(", ")}`;
-}
-
-function shortAddress(address: string): string {
-  if (address.length <= 12) {
-    return address;
-  }
-
-  return `${address.slice(0, 4)}...${address.slice(-4)}`;
+  return ` (+${repeatCount})`;
 }
 
 function addScore(bucket: ScoreBucket, score: number, reason: string): void {
@@ -493,16 +451,6 @@ function formatReasons(breakdown: TraderScoreBreakdown): string[] {
 
 function formatBucketReasons(label: string, bucket: ScoreBucket): string[] {
   return bucket.reasons.map((reason) => `${label}: ${reason}`);
-}
-
-function formatBreakdown(breakdown: TraderScoreBreakdown): string {
-  return [
-    "Breakdown:",
-    `Momentum ${breakdown.momentum.score}`,
-    `Liquidity ${breakdown.liquidity.score}`,
-    `Holders/Risk ${breakdown.holderRisk.score}`,
-    `Manipulation ${breakdown.manipulation.score}`,
-  ].join(" | ");
 }
 
 function toNumber(value: unknown): number {

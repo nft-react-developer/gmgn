@@ -32,6 +32,7 @@ export type AppConfig = {
   analytics: {
     storePath: string;
     defaultTrackHours: number;
+    alertHistoryTtlMs: number;
   };
   retry: {
     maxAttempts: number;
@@ -104,6 +105,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     analytics: {
       storePath: env.TOKEN_ANALYTICS_STORE_PATH?.trim() || "data/token-performance.json",
       defaultTrackHours: readPositiveInteger(env.DEFAULT_TRACK_HOURS, 6),
+      alertHistoryTtlMs: readIntegerInRange(env.ALERT_HISTORY_TTL_MS, 7 * 24 * 60 * 60 * 1000, 0, Number.MAX_SAFE_INTEGER),
     },
     retry: {
       maxAttempts: readIntegerInRange(env.RETRY_MAX_ATTEMPTS, 3, 1, 10),
