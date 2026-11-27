@@ -19,10 +19,11 @@ They do not use real Telegram long polling (`timeout: 0`, short polling in a loo
 
 Exported types:
 
-- `TelegramUpdate` (`src/telegram-notifier.ts:3`): `{ update_id: number; message?: { text?: string; chat: { id: number | string } } }` — deliberate subset of Telegram's real update; text messages only.
-- `TelegramBotCommand` (`src/telegram-notifier.ts:13`): `{ command: string; description: string }`.
-- `TelegramMessageEntity` (`src/telegram-notifier.ts:18`): `{ type: "code"; offset: number; length: number }` — only `code` entities are supported.
-- `TelegramMessage` (`src/telegram-notifier.ts:24`): `{ text: string; entities?: TelegramMessageEntity[] }`.
+- `TelegramUpdate`: `{ update_id: number; message?: { text?: string; chat: { id: number | string } }; callback_query?: { id: string; data?: string; message?: { chat: { id: number | string } } } }` — deliberate subset of Telegram's real update; text messages and inline-button callbacks only. **Change 2026-11-27**: added `callback_query`.
+- `TelegramBotCommand`: `{ command: string; description: string }`.
+- `TelegramMessageEntity`: `{ type: "code"; offset: number; length: number }` — only `code` entities are supported.
+- `TelegramInlineButton` (2026-11-27): `{ text: string; callback_data: string }`.
+- `TelegramMessage`: `{ text: string; entities?: TelegramMessageEntity[]; reply_markup?: { inline_keyboard: TelegramInlineButton[][] } }` — `reply_markup` added 2026-11-27, passed through to the API payload as-is.
 
 Class `TelegramNotifier` (`src/telegram-notifier.ts:35`):
 
@@ -30,7 +31,8 @@ Class `TelegramNotifier` (`src/telegram-notifier.ts:35`):
 - `sendMessage(message: string | TelegramMessage): Promise<void>` (`src/telegram-notifier.ts:43`) — sends to the configured `chatId` (the operator's chat).
 - `sendMessageToChat(chatId: string, message): Promise<void>` (`src/telegram-notifier.ts:75`) — variant with explicit chat; **not used by the command handler** (commands always reply to the configured chat, not to the sender). Potentially used by other modules; today in the repo only `sendMessage` is consumed.
 - `setMyCommands(commands: TelegramBotCommand[]): Promise<void>` (`src/telegram-notifier.ts:47`) — POST to `setMyCommands` with `commands` in JSON.
-- `getUpdates(offset?: number): Promise<TelegramUpdate[]>` (`src/telegram-notifier.ts:100`) — POST to `getUpdates` with `offset`, `timeout: 0`, and `allowed_updates: ["message"]`. Throws `Error` if `body.ok` is false or `result` is undefined (`src/telegram-notifier.ts:123`).
+- `answerCallbackQuery(callbackQueryId: string): Promise<void>` (2026-11-27) — POST to `answerCallbackQuery`; stops the button's loading spinner. Does not validate `body.ok` (same gap as `sendMessage`).
+- `getUpdates(offset?: number): Promise<TelegramUpdate[]>` (`src/telegram-notifier.ts:100`) — POST to `getUpdates` with `offset`, `timeout: 0`, and `allowed_updates: ["message", "callback_query"]` (callback_query added 2026-11-27). Throws `Error` if `body.ok` is false or `result` is undefined (`src/telegram-notifier.ts:123`).
 
 Exported functions:
 
@@ -62,9 +64,9 @@ Relevant **non-exported** helper functions: `buildStatusMessage`, `buildHelpMess
 
 ### Parsing and dispatch
 
-`handleAllowedCommand` (`src/telegram-command-handler.ts:69`):
+`handleAllowedCommand`:
 
-- Silently ignores any text that does not start with `/`.
+- Silently ignores any text that does not start with `/`. **Change 2026-11-27**: the caller (`handlePendingCommands`) now routes non-command text to `handlePendingConfigInput` (button flow) and `callback_query` updates to `handleCallbackQuery`, so only real commands reach this method.
 - Normalizes: `parts = text.trim().split(/\s+/)`, `command = parts[0].split("@")[0].toLowerCase()` — supports commands addressed to bots in groups (`/status@myBot`) and uppercase (`/STATUS`). **Gotcha**: `trim()` is applied after `startsWith("/")`, so a text like `" /status"` (leading space) is not treated as a command.
 - Arguments: `args = parts.slice(1)`, with no format validation beyond what each handler performs.
 
@@ -73,7 +75,8 @@ Authorization (`isAllowedChat`, `src/telegram-command-handler.ts:65`): `String(c
 ### Handlers
 
 - `/status`: static status message: trending profiles (chain, interval, launchpads or "all platforms"), `pollIntervalMs`, `minVolumeUsd`, `minSwaps`, `minHolderCount`, `minMarketCapUsd`, `analytics.storePath`. **Note**: hardcodes `"GMGN monitor status: running"`; it does not reflect the real state of the market loop.
-- `/config` (2026-11-27): with no args, shows the runtime-adjustable filters (`min_holders`, `min_mc`) with usage. `/config set min_holders <n>` / `/config set min_mc <usd>`: validates a non-negative safe integer (0 disables the filter), mutates `config.fastGrowth` in place (the config object is shared by reference with the market loop, so the change applies from the next poll) and persists the override via `ConfigOverridesStore.write` (read-modify-write of `config.configOverrides.storePath`). Replies with the effective values and the store path. Unknown keys or bad values get a Usage/error reply; a store write failure surfaces as the generic `Command failed:` message.
+- `/config` (2026-11-27): with no args, sends a compact summary of the runtime-adjustable filters (`min_holders`, `min_mc`; `0` renders as "off") with an **inline keyboard of two buttons** ("Set min holders", "Set min MC", callback data `config:set:<key>`). `/config set min_holders <n>` / `/config set min_mc <usd>` remains as the text path. Both paths share `applyConfigValue`: validates a non-negative safe integer (0 disables the filter), mutates `config.fastGrowth` in place (the config object is shared by reference with the market loop, so the change applies from the next poll) and persists via `ConfigOverridesStore.write` (read-modify-write of `config.configOverrides.storePath`). Replies with the effective values and the store path. Unknown keys or bad values get a Usage/error reply; a store write failure surfaces as the generic `Command failed:` message.
+- Button flow (2026-11-27): a `callback_query` from the authorized chat is answered (`answerCallbackQuery`, kills the spinner) and arms `pendingConfigKey`; the bot prompts for the value. The **next plain-text message** from the authorized chat is parsed as the value: valid → applied via `applyConfigValue` and pending cleared; invalid → error reply and pending **kept**; `/cancel` clears the pending state (silent if none). Plain text with no pending input is ignored, as before. Callback queries from other chats are ignored without even answering them. The pending state is a single in-memory field: it is lost on restart and is not per-chat (fine for a single-operator bot).
 - `/analyze <addr> [chain]` (`:83`): validates args, calls `tokenPerformance.analyze(address, "analyze-command", chain)` and replies with `formatAnalysisTelegramMessage("🔎 Token analysis", analysis)` (address as a `code` entity). If the chain is invalid or the address is missing, replies with `Usage: …`.
 - `/track <addr> [hours] [chain]` (`:88`): ambiguous positional parsing of `args[1]` — if it is a valid chain, it is interpreted as chain and `hours` falls back to the default; if not, it is interpreted as hours via `parseTrackHours` (numeric >0, otherwise fallback, `src/token-performance-service.ts:200`). Replies with confirmation + initial analysis using `buildAddressCodeMessage(text, [address, analysis.token.address])` — marks both the entered address and the one normalized by GMGN if they differ.
 - `/missed <addr> [chain]` (`:93`): `tokenPerformance.markMissed(...)` and confirmation with full analysis.

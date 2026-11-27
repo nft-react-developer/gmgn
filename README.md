@@ -224,13 +224,14 @@ The bot silently ignores any command whose `chat.id` does not exactly match
 Allowed commands:
 
 - `/status`
-- `/config`: shows the current alert filters that can be changed at runtime
-  (`min_holders` and `min_mc`). `/config set min_holders <n>` and
-  `/config set min_mc <usd>` update the filter immediately (from the next
-  poll) and persist the override in `data/config-overrides.json`, so it
-  survives restarts. Setting a value to `0` disables the filter. Values set
-  here take precedence over `MIN_HOLDER_COUNT` / `MIN_MARKET_CAP_USD` from
-  `.env`.
+- `/config`: shows a summary of the current alert filters that can be changed at
+  runtime (`min_holders` and `min_mc`) with two inline buttons below it
+  ("Set min holders" / "Set min MC"): tap one, then reply with the new value
+  (`/cancel` aborts). The text path `/config set min_holders <n>` /
+  `/config set min_mc <usd>` also works. Changes apply immediately (from the
+  next poll) and persist in `data/config-overrides.json`, so they survive
+  restarts. Setting a value to `0` disables the filter. Values set here take
+  precedence over `MIN_HOLDER_COUNT` / `MIN_MARKET_CAP_USD` from `.env`.
 - `/analyze <token-address> [chain]`: queries GMGN for that token, computes the current score
   and explains whether it would have alerted or which filter blocked it.
 - `/track <token-address> [hours] [chain]`: stores periodic token snapshots during
