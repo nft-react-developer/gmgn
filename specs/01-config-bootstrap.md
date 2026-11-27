@@ -1,7 +1,7 @@
 ---
 module: config-bootstrap
-path: src/config.ts, src/retry.ts, src/main.ts, src/node-shims.d.ts, src/types/runtime.d.ts
-updated: 2026-10-05
+path: src/config.ts, src/config-overrides.ts, src/retry.ts, src/main.ts, src/node-shims.d.ts, src/types/runtime.d.ts
+updated: 2026-11-27
 ---
 
 # Spec 01 — Configuration, bootstrap, and retry utilities
@@ -11,6 +11,7 @@ updated: 2026-10-05
 These modules form the bot's bootstrap and support layer:
 
 - `src/config.ts` loads and validates configuration from environment variables (`.env` via `process.loadEnvFile`, no `dotenv`), normalizes numeric/boolean/CSV/URL/enum values, and builds the **multi-chain trending profiles**.
+- `src/config-overrides.ts` persists runtime overrides of fast-growth filters (set via the Telegram `/config` command) in a JSON file and applies them over the env-loaded config at startup. **Change 2026-11-27.**
 - `src/retry.ts` provides `withRetry`, the retry primitive with exponential backoff + jitter used by the HTTP clients (GMGN and Telegram).
 - `src/main.ts` is the entrypoint: loads config, starts the monitor, and normalizes fatal errors to exit code 1.
 - `src/node-shims.d.ts` and `src/types/runtime.d.ts` are minimal ambient type declarations that replace `@types/node` (the project does not have it as a dependency, see `package.json`).
@@ -46,6 +47,7 @@ Everything else in the system (`monitor.ts`, `gmgn-client.ts`, `telegram-notifie
 | `analytics` | `storePath` | `data/token-performance.json` | trim, fallback if blank |
 | `analytics` | `defaultTrackHours` | `6` | positive integer |
 | `analytics` | `alertHistoryTtlMs` | `604800000` (7 days) | integer 0..MAX_SAFE_INTEGER; `ALERT_HISTORY_TTL_MS`. `0` disables expiration-based reset (the repeated-alert counter never expires). Change 2026-10-05. |
+| `configOverrides` | `storePath` | `data/config-overrides.json` | trim, fallback if blank; `CONFIG_OVERRIDES_STORE_PATH`. Change 2026-11-27. |
 | `retry` | `maxAttempts` | `3` (range 1–10) | `readIntegerInRange` |
 | `retry` | `baseDelayMs` | `500` (range 0–60000) | `readIntegerInRange` |
 | `retry` | `maxDelayMs` | `5000` (range 0–300000) | `readIntegerInRange` |
@@ -60,6 +62,7 @@ Everything else in the system (`monitor.ts`, `gmgn-client.ts`, `telegram-notifie
 | `fastGrowth` | `alertCooldownMs` | `600000` (integer ≥ 0) | range |
 | `fastGrowth` | `minTraderScore` | `75` | non-negative |
 | `fastGrowth` | `minHolderCount` | `50` (integer ≥ 0) | range |
+| `fastGrowth` | `minMarketCapUsd` | `0` (0 = filter disabled) | non-negative; `MIN_MARKET_CAP_USD`. Change 2026-11-27. |
 | `fastGrowth` | `maxTop10HolderRate` | `0.35` | non-negative |
 | `fastGrowth` | `minSmartDegenCount` | `0` (integer ≥ 0) | range |
 | `fastGrowth` | `minRenownedCount` | `0` (integer ≥ 0) | range |
@@ -68,6 +71,16 @@ Everything else in the system (`monitor.ts`, `gmgn-client.ts`, `telegram-notifie
 | `fastGrowth` | `maxInsiderRate` | `0.3` | non-negative |
 
 Note: `readNonNegativeNumber`/`readNumber` are not bounded above; a `MAX_RUG_RATIO=99` passes validation and is only noticeable by the absence of alerts.
+
+### `src/config-overrides.ts` (2026-11-27)
+
+| Export | Type | Signature / shape |
+|---|---|---|
+| `FastGrowthOverrides` | type | `{ minHolderCount?: number; minMarketCapUsd?: number }` |
+| `ConfigOverridesStore` | class | `constructor(path: string)`; `read(): Promise<FastGrowthOverrides>` (returns `{}` on ENOENT; drops invalid values — only non-negative safe integers survive normalization); `write(overrides): Promise<void>` (mkdir + tmp file + rename, same pattern as `TokenPerformanceStore`) |
+| `applyFastGrowthOverrides` | function | `(config: AppConfig, overrides: FastGrowthOverrides): void` — **mutates** `config.fastGrowth` in place; absent keys leave the env-loaded value untouched |
+
+Overrides win over `.env`: `startMonitor` (`src/monitor.ts:15-17`) reads the store and applies it before building clients, and `/config set` both mutates the live config (shared reference, effective on the next poll) and persists the file. There is no locking between `read` and `write` — fine for a single-operator bot, but two near-simultaneous `/config set` commands could lose one update.
 
 ### `src/retry.ts`
 
@@ -150,9 +163,10 @@ Consumed entirely via `process.env` (see the `AppConfig` table for defaults and 
 - Sources: `GMGN_MARKET_SOURCE`, `GMGN_CLI_COMMAND`.
 - Polling: `POLL_INTERVAL_MS`, `COMMAND_POLL_INTERVAL_MS`, `WATCHED_TOKEN_ADDRESSES`.
 - Analytics: `TOKEN_ANALYTICS_STORE_PATH`, `DEFAULT_TRACK_HOURS`, `ALERT_HISTORY_TTL_MS`.
+- Config overrides: `CONFIG_OVERRIDES_STORE_PATH`.
 - Retry: `RETRY_MAX_ATTEMPTS`, `RETRY_BASE_DELAY_MS`, `RETRY_MAX_DELAY_MS`.
 - Trending: `TRENDING_CHAIN`, `TRENDING_CHAINS`, `TRENDING_INTERVAL`, `TRENDING_LIMIT`, `TRENDING_PLATFORMS`, `TRENDING_ORDER_BY`, `TRENDING_DIRECTION`; per-chain overrides: `TRENDING_INTERVAL_<CHAIN>`, `TRENDING_LIMIT_<CHAIN>`, `TRENDING_PLATFORMS_<CHAIN>`, `TRENDING_ORDER_BY_<CHAIN>`, `TRENDING_DIRECTION_<CHAIN>`, `REQUIRE_LAUNCHPAD_MATCH_<CHAIN>`, `PUMPFUN_ADDRESS_SUFFIX_FALLBACK_<CHAIN>`, `PUMPFUN_ADDRESS_SUFFIX_<CHAIN>` (suffix = chain in uppercase, e.g. `ROBINHOOD`).
-- Fast-growth: `MIN_VOLUME_USD`, `MIN_SWAPS`, `MIN_LIQUIDITY_USD`, `MIN_PRICE_CHANGE_PERCENT`, `MIN_HOT_LEVEL`, `MIN_BUY_SELL_RATIO`, `VOLUME_GROWTH_MULTIPLIER`, `ALERT_COOLDOWN_MS`, `MIN_TRADER_SCORE`, `MIN_HOLDER_COUNT`, `MAX_TOP_10_HOLDER_RATE`, `MIN_SMART_DEGEN_COUNT`, `MIN_RENOWNED_COUNT`, `MAX_RUG_RATIO`, `MAX_BUNDLER_RATE`, `MAX_INSIDER_RATE`.
+- Fast-growth: `MIN_VOLUME_USD`, `MIN_SWAPS`, `MIN_LIQUIDITY_USD`, `MIN_PRICE_CHANGE_PERCENT`, `MIN_HOT_LEVEL`, `MIN_BUY_SELL_RATIO`, `VOLUME_GROWTH_MULTIPLIER`, `ALERT_COOLDOWN_MS`, `MIN_TRADER_SCORE`, `MIN_HOLDER_COUNT`, `MIN_MARKET_CAP_USD`, `MAX_TOP_10_HOLDER_RATE`, `MIN_SMART_DEGEN_COUNT`, `MIN_RENOWNED_COUNT`, `MAX_RUG_RATIO`, `MAX_BUNDLER_RATE`, `MAX_INSIDER_RATE`.
 
 The `.env` file is looked up relative to the **cwd** (`".env"`, `src/config.ts:140`), not relative to the repo root; `yarn start`/`dev` satisfy this, but running the binary from another directory silently ignores the file (then failing on required keys).
 

@@ -1,5 +1,6 @@
 import { isTrendingChain, type AppConfig, type TrendingChain } from "./config.js";
-import type { TelegramBotCommand, TelegramUpdate } from "./telegram-notifier.js";
+import { ConfigOverridesStore } from "./config-overrides.js";
+import type { TelegramBotCommand, TelegramMessage, TelegramUpdate } from "./telegram-notifier.js";
 import { TelegramNotifier, buildAddressCodeMessage } from "./telegram-notifier.js";
 import {
   TokenPerformanceService,
@@ -11,6 +12,7 @@ import { isTokenLabel } from "./token-performance-store.js";
 
 export const TELEGRAM_BOT_COMMANDS: TelegramBotCommand[] = [
   { command: "status", description: "Show monitor status and active filters" },
+  { command: "config", description: "Show or set alert filters (min holders, min market cap)" },
   { command: "analyze", description: "Analyze a token address against current filters" },
   { command: "track", description: "Track a token performance window" },
   { command: "missed", description: "Save a missed token false negative" },
@@ -19,13 +21,19 @@ export const TELEGRAM_BOT_COMMANDS: TelegramBotCommand[] = [
   { command: "help", description: "Show available commands" },
 ];
 
+type ConfigKey = "min_holders" | "min_mc";
+
+const CONFIG_CALLBACK_PREFIX = "config:set:";
+
 export class TelegramCommandHandler {
   private nextUpdateId: number | undefined;
+  private pendingConfigKey: ConfigKey | undefined;
 
   constructor(
     private readonly telegram: TelegramNotifier,
     private readonly config: AppConfig,
     private readonly tokenPerformance: TokenPerformanceService,
+    private readonly configOverrides: ConfigOverridesStore,
   ) {}
 
   async discardPendingUpdates(): Promise<void> {
@@ -38,6 +46,16 @@ export class TelegramCommandHandler {
     this.advanceOffset(updates);
 
     for (const update of updates) {
+      if (update.callback_query !== undefined) {
+        try {
+          await this.handleCallbackQuery(update.callback_query);
+        } catch (error) {
+          await this.telegram.sendMessage(`Command failed: ${formatError(error)}`);
+        }
+
+        continue;
+      }
+
       const message = update.message;
 
       if (message?.text === undefined) {
@@ -49,7 +67,11 @@ export class TelegramCommandHandler {
       }
 
       try {
-        await this.handleAllowedCommand(message.text);
+        if (message.text.startsWith("/")) {
+          await this.handleAllowedCommand(message.text);
+        } else {
+          await this.handlePendingConfigInput(message.text);
+        }
       } catch (error) {
         await this.telegram.sendMessage(`Command failed: ${formatError(error)}`);
       }
@@ -77,6 +99,20 @@ export class TelegramCommandHandler {
 
     if (command === "/status") {
       await this.telegram.sendMessage(buildStatusMessage(this.config));
+      return;
+    }
+
+    if (command === "/config") {
+      await this.handleConfig(args);
+      return;
+    }
+
+    if (command === "/cancel") {
+      if (this.pendingConfigKey !== undefined) {
+        this.pendingConfigKey = undefined;
+        await this.telegram.sendMessage("Config input cancelled.");
+      }
+
       return;
     }
 
@@ -108,6 +144,95 @@ export class TelegramCommandHandler {
     if (command === "/help") {
       await this.telegram.sendMessage(buildHelpMessage());
     }
+  }
+
+  private async handleConfig(args: string[]): Promise<void> {
+    if (args.length === 0) {
+      await this.telegram.sendMessage(buildConfigMessage(this.config));
+      return;
+    }
+
+    const [action, key, rawValue] = args;
+
+    if (action !== "set" || key === undefined || rawValue === undefined) {
+      await this.telegram.sendMessage("Usage: /config | /config set min_holders <n> | /config set min_mc <usd>");
+      return;
+    }
+
+    if (!isConfigKey(key)) {
+      await this.telegram.sendMessage(`Unknown config key: ${key}. Supported keys: min_holders, min_mc.`);
+      return;
+    }
+
+    const value = Number(rawValue);
+
+    if (!Number.isSafeInteger(value) || value < 0) {
+      await this.telegram.sendMessage(`Invalid value: ${rawValue}. Expected a non-negative integer (0 disables the filter).`);
+      return;
+    }
+
+    await this.applyConfigValue(key, value);
+  }
+
+  private async handleCallbackQuery(query: NonNullable<TelegramUpdate["callback_query"]>): Promise<void> {
+    const chatId = query.message?.chat.id;
+
+    if (chatId === undefined || !this.isAllowedChat(chatId)) {
+      return;
+    }
+
+    await this.telegram.answerCallbackQuery(query.id);
+
+    if (query.data === undefined || !query.data.startsWith(CONFIG_CALLBACK_PREFIX)) {
+      return;
+    }
+
+    const key = query.data.slice(CONFIG_CALLBACK_PREFIX.length);
+
+    if (!isConfigKey(key)) {
+      return;
+    }
+
+    this.pendingConfigKey = key;
+    const label = key === "min_holders" ? "min holders" : "min market cap (USD)";
+    await this.telegram.sendMessage(`Send the new ${label} value (non-negative integer, 0 disables the filter), or /cancel.`);
+  }
+
+  private async handlePendingConfigInput(text: string): Promise<void> {
+    if (this.pendingConfigKey === undefined) {
+      return;
+    }
+
+    const value = Number(text.trim());
+
+    if (!Number.isSafeInteger(value) || value < 0) {
+      await this.telegram.sendMessage(`Invalid value: ${text}. Expected a non-negative integer (0 disables the filter), or /cancel.`);
+      return;
+    }
+
+    const key = this.pendingConfigKey;
+    this.pendingConfigKey = undefined;
+    await this.applyConfigValue(key, value);
+  }
+
+  private async applyConfigValue(key: ConfigKey, value: number): Promise<void> {
+    const overrides = await this.configOverrides.read();
+
+    if (key === "min_holders") {
+      this.config.fastGrowth.minHolderCount = value;
+      overrides.minHolderCount = value;
+    } else {
+      this.config.fastGrowth.minMarketCapUsd = value;
+      overrides.minMarketCapUsd = value;
+    }
+
+    await this.configOverrides.write(overrides);
+    await this.telegram.sendMessage(
+      [
+        `Config updated: min_holders=${this.config.fastGrowth.minHolderCount}, min_mc=$${this.config.fastGrowth.minMarketCapUsd}.`,
+        `Applies from the next poll and persists in ${this.config.configOverrides.storePath}.`,
+      ].join("\n"),
+    );
   }
 
   private async handleAnalyze(args: string[]): Promise<void> {
@@ -181,8 +306,41 @@ function buildStatusMessage(config: AppConfig): string {
     `Poll interval: ${config.monitor.pollIntervalMs}ms`,
     `Min volume: $${config.fastGrowth.minVolumeUsd}`,
     `Min swaps: ${config.fastGrowth.minSwaps}`,
+    `Min holders: ${config.fastGrowth.minHolderCount}`,
+    `Min market cap: $${config.fastGrowth.minMarketCapUsd}`,
     `Analytics store: ${config.analytics.storePath}`,
   ].join("\n");
+}
+
+function buildConfigMessage(config: AppConfig): TelegramMessage {
+  return {
+    text: [
+      "⚙️ Current alert filters:",
+      `• Min holders: ${config.fastGrowth.minHolderCount === 0 ? "off" : config.fastGrowth.minHolderCount}`,
+      `• Min market cap: ${config.fastGrowth.minMarketCapUsd === 0 ? "off" : `$${formatCompactUsd(config.fastGrowth.minMarketCapUsd)}`}`,
+      "",
+      "Tap a button to change a value, or use /config set min_holders <n> | /config set min_mc <usd>",
+    ].join("\n"),
+    reply_markup: {
+      inline_keyboard: [
+        [
+          { text: "Set min holders", callback_data: `${CONFIG_CALLBACK_PREFIX}min_holders` },
+          { text: "Set min MC", callback_data: `${CONFIG_CALLBACK_PREFIX}min_mc` },
+        ],
+      ],
+    },
+  };
+}
+
+function isConfigKey(value: string): value is ConfigKey {
+  return value === "min_holders" || value === "min_mc";
+}
+
+function formatCompactUsd(value: number): string {
+  return Intl.NumberFormat("en", {
+    notation: "compact",
+    maximumFractionDigits: 2,
+  }).format(value);
 }
 
 function buildHelpMessage(): string {

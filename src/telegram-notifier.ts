@@ -8,6 +8,15 @@ export type TelegramUpdate = {
       id: number | string;
     };
   };
+  callback_query?: {
+    id: string;
+    data?: string;
+    message?: {
+      chat: {
+        id: number | string;
+      };
+    };
+  };
 };
 
 export type TelegramBotCommand = {
@@ -21,9 +30,17 @@ export type TelegramMessageEntity = {
   length: number;
 };
 
+export type TelegramInlineButton = {
+  text: string;
+  callback_data: string;
+};
+
 export type TelegramMessage = {
   text: string;
   entities?: TelegramMessageEntity[];
+  reply_markup?: {
+    inline_keyboard: TelegramInlineButton[][];
+  };
 };
 
 type TelegramApiResponse<TResult> = {
@@ -97,6 +114,28 @@ export class TelegramNotifier {
     }, this.retryPolicy);
   }
 
+  async answerCallbackQuery(callbackQueryId: string): Promise<void> {
+    const url = new URL(`/bot${this.botToken}/answerCallbackQuery`, this.apiBaseUrl);
+
+    await withRetry(async () => {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          callback_query_id: callbackQueryId,
+        }),
+      });
+
+      if (!response.ok) {
+        throw new HttpRequestError("Telegram", response.status, "answerCallbackQuery");
+      }
+
+      return undefined;
+    }, this.retryPolicy);
+  }
+
   async getUpdates(offset?: number): Promise<TelegramUpdate[]> {
     const url = new URL(`/bot${this.botToken}/getUpdates`, this.apiBaseUrl);
 
@@ -109,7 +148,7 @@ export class TelegramNotifier {
         body: JSON.stringify({
           offset,
           timeout: 0,
-          allowed_updates: ["message"],
+          allowed_updates: ["message", "callback_query"],
         }),
       });
 

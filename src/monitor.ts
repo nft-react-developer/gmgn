@@ -1,4 +1,5 @@
 import type { AppConfig, TrendingProfile } from "./config.js";
+import { applyFastGrowthOverrides, ConfigOverridesStore } from "./config-overrides.js";
 import {
   FastGrowthDetector,
   type FastGrowthScan,
@@ -12,6 +13,9 @@ import { TokenPerformanceService } from "./token-performance-service.js";
 import { TokenPerformanceStore } from "./token-performance-store.js";
 
 export async function startMonitor(config: AppConfig): Promise<void> {
+  const configOverrides = new ConfigOverridesStore(config.configOverrides.storePath);
+  applyFastGrowthOverrides(config, await configOverrides.read());
+
   const gmgn = new GmgnClient(
     config.gmgn.apiKey,
     config.gmgn.baseUrl,
@@ -31,7 +35,7 @@ export async function startMonitor(config: AppConfig): Promise<void> {
     config,
     new TokenPerformanceStore(config.analytics.storePath),
   );
-  const telegramCommandHandler = new TelegramCommandHandler(telegram, config, tokenPerformance);
+  const telegramCommandHandler = new TelegramCommandHandler(telegram, config, tokenPerformance, configOverrides);
 
   await registerTelegramCommands(telegram);
   await telegram.sendMessage(buildStartupMessage(config));
@@ -231,9 +235,9 @@ function buildStartupMessage(config: AppConfig): string {
     `Command poll interval: ${config.monitor.commandPollIntervalMs}ms.`,
     formatWatchlistMode(config.monitor.watchedTokenAddresses),
     `Trending profiles: ${config.trending.profiles.map(formatTrendingProfile).join(" | ")}.`,
-    `Fast growth: min volume $${config.fastGrowth.minVolumeUsd}, min swaps ${config.fastGrowth.minSwaps}.`,
+    `Fast growth: min volume $${config.fastGrowth.minVolumeUsd}, min swaps ${config.fastGrowth.minSwaps}, min holders ${config.fastGrowth.minHolderCount}, min mcap $${config.fastGrowth.minMarketCapUsd}.`,
     `Token analytics store: ${config.analytics.storePath}.`,
-    "Commands: /status, /analyze, /track, /missed, /label, /review.",
+    "Commands: /status, /config, /analyze, /track, /missed, /label, /review.",
   ].join("\n");
 }
 

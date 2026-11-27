@@ -1,7 +1,7 @@
 ---
 module: fast-growth monitor and scoring
 path: src/monitor.ts, src/fast-growth-alert.ts
-updated: 2026-10-05
+updated: 2026-11-27
 ---
 
 ## Purpose
@@ -72,12 +72,20 @@ The total score is the **sum of 4 buckets** (`sumBuckets`, :476). Theoretical ma
 
 #### Base thresholds (prerequisite, they don't score on their own in the rejection)
 
-`passesBaseThreshold` (:199-202) requires **all three at once**:
+`passesBaseThreshold` requires **all three at once**:
 - `volumeUsd >= fastGrowth.minVolumeUsd` (default $10,000),
 - `swaps >= fastGrowth.minSwaps` (default 20),
 - `liquidity >= fastGrowth.minLiquidityUsd` (default $10,000).
 
-If any fails → `rejectionReasons` with "base threshold: ..." (:366-369). Additionally, the total score must be `>= fastGrowth.minTraderScore` (default 75) (:372-374).
+If any fails → `rejectionReasons` with "base threshold: ...".
+
+**Change 2026-11-27**: two additional hard gates, each active only when its threshold is > 0 (0 disables):
+- `holder_count >= fastGrowth.minHolderCount` (default 50) → rejection "min holders: X < Y". **Behavior change**: `minHolderCount` used to be only a score signal; now a token below the minimum never alerts, no matter the score.
+- `market_cap >= fastGrowth.minMarketCapUsd` (default 0 = disabled; `MIN_MARKET_CAP_USD`) → rejection "min market cap: $X < $Y".
+
+Both gates use `toNumber`, so a token with missing `holder_count`/`market_cap` data parses as 0 and is **blocked** when the gate is active — unlike the manipulation filters, missing data is not permissive here. Both values can be changed at runtime via the Telegram `/config` command (persisted overrides, see spec 01).
+
+Additionally, the total score must be `>= fastGrowth.minTraderScore` (default 75).
 
 #### Momentum bucket (max 80, `scoreMomentum` :219-260)
 
@@ -96,7 +104,7 @@ If any fails → `rejectionReasons` with "base threshold: ..." (:366-369). Addit
 
 #### Holders/risk bucket (max 24, `scoreHolderRisk` :282-309)
 
-- +8 if `holder_count >= minHolderCount` (default 50).
+- +8 if `holder_count >= minHolderCount` (default 50). **Note (2026-11-27)**: since `minHolderCount` is now also a hard gate, every token that reaches this scoring already passes it, so the +8 is constant for alertable tokens (kept to avoid rebalancing `minTraderScore`).
 - +8 if `top_10_holder_rate <= maxTop10HolderRate` (default 0.35), **only if the field is present** (`isPresent`, :549 — rejects `undefined/null/""`). Holder diversification.
 - +4 if `smart_degen_count >= minSmartDegenCount` (default 0 → signal always active if the data exists; since `>= 0` is true for any count, it adds 4 whenever the field parses to a number... **ambiguity**: with default 0 the guard `minSmartDegenCount > 0` (:298) disables the signal, so it does not add. The 0 defaults for smart-degen/renowned disable both signals until configured).
 - +4 if `renowned_count >= minRenownedCount` (same, default 0 = disabled).
@@ -149,7 +157,7 @@ Consumed via `AppConfig` (defined and parsed in `src/config.ts`; this module doe
 
 - Loop and watchlist: `POLL_INTERVAL_MS` (default 30,000), `COMMAND_POLL_INTERVAL_MS` (default 5,000), `WATCHED_TOKEN_ADDRESSES`.
 - Trending profiles: `TRENDING_CHAINS`, `TRENDING_INTERVAL[_<CHAIN>]`, `TRENDING_LIMIT[_<CHAIN>]`, `TRENDING_PLATFORMS[_<CHAIN>]`, `TRENDING_ORDER_BY`, `TRENDING_DIRECTION`, `REQUIRE_LAUNCHPAD_MATCH[_<CHAIN>]`, `PUMPFUN_ADDRESS_SUFFIX_FALLBACK`, `PUMPFUN_ADDRESS_SUFFIX`.
-- Scoring (`config.fastGrowth`, defaults in `src/config.ts:117-134`): `MIN_VOLUME_USD` (10,000), `MIN_SWAPS` (20), `MIN_LIQUIDITY_USD` (10,000), `MIN_PRICE_CHANGE_PERCENT` (8), `MIN_HOT_LEVEL` (1), `MIN_BUY_SELL_RATIO` (1.3), `VOLUME_GROWTH_MULTIPLIER` (2), `ALERT_COOLDOWN_MS` (600,000), `MIN_TRADER_SCORE` (75), `MIN_HOLDER_COUNT` (50), `MAX_TOP_10_HOLDER_RATE` (0.35), `MIN_SMART_DEGEN_COUNT` (0), `MIN_RENOWNED_COUNT` (0), `MAX_RUG_RATIO` (0.3), `MAX_BUNDLER_RATE` (0.3), `MAX_INSIDER_RATE` (0.3).
+- Scoring (`config.fastGrowth`, defaults in `src/config.ts`): `MIN_VOLUME_USD` (10,000), `MIN_SWAPS` (20), `MIN_LIQUIDITY_USD` (10,000), `MIN_MARKET_CAP_USD` (0 = disabled), `MIN_PRICE_CHANGE_PERCENT` (8), `MIN_HOT_LEVEL` (1), `MIN_BUY_SELL_RATIO` (1.3), `VOLUME_GROWTH_MULTIPLIER` (2), `ALERT_COOLDOWN_MS` (600,000), `MIN_TRADER_SCORE` (75), `MIN_HOLDER_COUNT` (50), `MAX_TOP_10_HOLDER_RATE` (0.35), `MIN_SMART_DEGEN_COUNT` (0), `MIN_RENOWNED_COUNT` (0), `MAX_RUG_RATIO` (0.3), `MAX_BUNDLER_RATE` (0.3), `MAX_INSIDER_RATE` (0.3). `minHolderCount` and `minMarketCapUsd` can be overridden at runtime via `/config` (see spec 01, `config-overrides.ts`).
 
 ## Edge cases and known risks
 

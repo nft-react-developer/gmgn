@@ -34,6 +34,9 @@ export type AppConfig = {
     defaultTrackHours: number;
     alertHistoryTtlMs: number;
   };
+  configOverrides: {
+    storePath: string;
+  };
   retry: {
     maxAttempts: number;
     baseDelayMs: number;
@@ -53,6 +56,7 @@ export type AppConfig = {
     alertCooldownMs: number;
     minTraderScore: number;
     minHolderCount: number;
+    minMarketCapUsd: number;
     maxTop10HolderRate: number;
     minSmartDegenCount: number;
     minRenownedCount: number;
@@ -107,6 +111,9 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       defaultTrackHours: readPositiveInteger(env.DEFAULT_TRACK_HOURS, 6),
       alertHistoryTtlMs: readIntegerInRange(env.ALERT_HISTORY_TTL_MS, 7 * 24 * 60 * 60 * 1000, 0, Number.MAX_SAFE_INTEGER),
     },
+    configOverrides: {
+      storePath: env.CONFIG_OVERRIDES_STORE_PATH?.trim() || "data/config-overrides.json",
+    },
     retry: {
       maxAttempts: readIntegerInRange(env.RETRY_MAX_ATTEMPTS, 3, 1, 10),
       baseDelayMs: readIntegerInRange(env.RETRY_BASE_DELAY_MS, 500, 0, 60_000),
@@ -127,6 +134,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       alertCooldownMs: readIntegerInRange(env.ALERT_COOLDOWN_MS, 600_000, 0, Number.MAX_SAFE_INTEGER),
       minTraderScore: readNonNegativeNumber(env.MIN_TRADER_SCORE, 75),
       minHolderCount: readIntegerInRange(env.MIN_HOLDER_COUNT, 50, 0, Number.MAX_SAFE_INTEGER),
+      minMarketCapUsd: readNonNegativeNumber(env.MIN_MARKET_CAP_USD, 0),
       maxTop10HolderRate: readNonNegativeNumber(env.MAX_TOP_10_HOLDER_RATE, 0.35),
       minSmartDegenCount: readIntegerInRange(env.MIN_SMART_DEGEN_COUNT, 0, 0, Number.MAX_SAFE_INTEGER),
       minRenownedCount: readIntegerInRange(env.MIN_RENOWNED_COUNT, 0, 0, Number.MAX_SAFE_INTEGER),

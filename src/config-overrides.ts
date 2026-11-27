@@ -1,0 +1,64 @@
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
+import type { AppConfig } from "./config.js";
+
+export type FastGrowthOverrides = {
+  minHolderCount?: number;
+  minMarketCapUsd?: number;
+};
+
+export class ConfigOverridesStore {
+  constructor(private readonly path: string) {}
+
+  async read(): Promise<FastGrowthOverrides> {
+    try {
+      const raw = await readFile(this.path, "utf8");
+      return normalizeOverrides(JSON.parse(raw) as Partial<FastGrowthOverrides>);
+    } catch (error) {
+      if (isMissingFile(error)) {
+        return {};
+      }
+
+      throw error;
+    }
+  }
+
+  async write(overrides: FastGrowthOverrides): Promise<void> {
+    await mkdir(dirname(this.path), { recursive: true });
+    const tmpPath = `${this.path}.tmp`;
+    await writeFile(tmpPath, `${JSON.stringify(overrides, null, 2)}\n`, "utf8");
+    await rename(tmpPath, this.path);
+  }
+}
+
+export function applyFastGrowthOverrides(config: AppConfig, overrides: FastGrowthOverrides): void {
+  if (overrides.minHolderCount !== undefined) {
+    config.fastGrowth.minHolderCount = overrides.minHolderCount;
+  }
+
+  if (overrides.minMarketCapUsd !== undefined) {
+    config.fastGrowth.minMarketCapUsd = overrides.minMarketCapUsd;
+  }
+}
+
+function normalizeOverrides(raw: Partial<FastGrowthOverrides>): FastGrowthOverrides {
+  const overrides: FastGrowthOverrides = {};
+
+  if (isNonNegativeInteger(raw.minHolderCount)) {
+    overrides.minHolderCount = raw.minHolderCount;
+  }
+
+  if (isNonNegativeInteger(raw.minMarketCapUsd)) {
+    overrides.minMarketCapUsd = raw.minMarketCapUsd;
+  }
+
+  return overrides;
+}
+
+function isNonNegativeInteger(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function isMissingFile(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
+}

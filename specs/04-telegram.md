@@ -1,7 +1,7 @@
 ---
 module: telegram
 path: src/telegram-notifier.ts, src/telegram-command-handler.ts
-updated: 2026-10-05
+updated: 2026-11-27
 ---
 
 ## Purpose
@@ -9,7 +9,7 @@ updated: 2026-10-05
 Two modules that implement the bot's entire Telegram layer:
 
 - `src/telegram-notifier.ts`: minimal HTTP client over the Telegram Bot API (native fetch, no SDK). Exposes `TelegramNotifier` (message sending, command registration, update polling) and helpers to build messages with `code` entities (addresses copyable with one tap).
-- `src/telegram-command-handler.ts`: application layer that polls incoming commands, validates the authorized `chat_id`, parses the text, and dispatches to the handlers (`/status`, `/analyze`, `/track`, `/missed`, `/label`, `/review`, `/help`), delegating the actual analysis to `TokenPerformanceService`.
+- `src/telegram-command-handler.ts`: application layer that polls incoming commands, validates the authorized `chat_id`, parses the text, and dispatches to the handlers (`/status`, `/config`, `/analyze`, `/track`, `/missed`, `/label`, `/review`, `/help`), delegating the actual analysis to `TokenPerformanceService` and the runtime filter overrides to `ConfigOverridesStore`.
 
 They do not use real Telegram long polling (`timeout: 0`, short polling in a loop); the frequency is controlled by `COMMAND_POLL_INTERVAL_MS`.
 
@@ -39,9 +39,9 @@ Exported functions:
 
 ### `src/telegram-command-handler.ts`
 
-- `TELEGRAM_BOT_COMMANDS: TelegramBotCommand[]` (`src/telegram-command-handler.ts:12`) — list of the 7 commands with their descriptions; single source of truth for `setMyCommands` and `/help`.
-- `class TelegramCommandHandler` (`src/telegram-command-handler.ts:22`):
-  - `constructor(telegram: TelegramNotifier, config: AppConfig, tokenPerformance: TokenPerformanceService)`.
+- `TELEGRAM_BOT_COMMANDS: TelegramBotCommand[]` — list of the 8 commands with their descriptions; single source of truth for `setMyCommands` and `/help`.
+- `class TelegramCommandHandler`:
+  - `constructor(telegram: TelegramNotifier, config: AppConfig, tokenPerformance: TokenPerformanceService, configOverrides: ConfigOverridesStore)` — **change 2026-11-27**: new 4th dependency for `/config` persistence.
   - `discardPendingUpdates(): Promise<void>` (`src/telegram-command-handler.ts:31`) — makes a `getUpdates()` without offset and advances the internal offset, discarding commands accumulated while the bot was down.
   - `handlePendingCommands(): Promise<void>` (`src/telegram-command-handler.ts:36`) — main loop: fetch, offset advance, chat filter, parsing, and dispatch.
 
@@ -72,7 +72,8 @@ Authorization (`isAllowedChat`, `src/telegram-command-handler.ts:65`): `String(c
 
 ### Handlers
 
-- `/status` (`src/telegram-command-handler.ts:78`): static status message: trending profiles (chain, interval, launchpads or "all platforms"), `pollIntervalMs`, `minVolumeUsd`, `minSwaps`, `analytics.storePath`. **Note**: hardcodes `"GMGN monitor status: running"`; it does not reflect the real state of the market loop.
+- `/status`: static status message: trending profiles (chain, interval, launchpads or "all platforms"), `pollIntervalMs`, `minVolumeUsd`, `minSwaps`, `minHolderCount`, `minMarketCapUsd`, `analytics.storePath`. **Note**: hardcodes `"GMGN monitor status: running"`; it does not reflect the real state of the market loop.
+- `/config` (2026-11-27): with no args, shows the runtime-adjustable filters (`min_holders`, `min_mc`) with usage. `/config set min_holders <n>` / `/config set min_mc <usd>`: validates a non-negative safe integer (0 disables the filter), mutates `config.fastGrowth` in place (the config object is shared by reference with the market loop, so the change applies from the next poll) and persists the override via `ConfigOverridesStore.write` (read-modify-write of `config.configOverrides.storePath`). Replies with the effective values and the store path. Unknown keys or bad values get a Usage/error reply; a store write failure surfaces as the generic `Command failed:` message.
 - `/analyze <addr> [chain]` (`:83`): validates args, calls `tokenPerformance.analyze(address, "analyze-command", chain)` and replies with `formatAnalysisTelegramMessage("🔎 Token analysis", analysis)` (address as a `code` entity). If the chain is invalid or the address is missing, replies with `Usage: …`.
 - `/track <addr> [hours] [chain]` (`:88`): ambiguous positional parsing of `args[1]` — if it is a valid chain, it is interpreted as chain and `hours` falls back to the default; if not, it is interpreted as hours via `parseTrackHours` (numeric >0, otherwise fallback, `src/token-performance-service.ts:200`). Replies with confirmation + initial analysis using `buildAddressCodeMessage(text, [address, analysis.token.address])` — marks both the entered address and the one normalized by GMGN if they differ.
 - `/missed <addr> [chain]` (`:93`): `tokenPerformance.markMissed(...)` and confirmation with full analysis.
@@ -98,6 +99,7 @@ They call:
 - Telegram Bot API (`apiBaseUrl`, default `https://api.telegram.org`): `sendMessage`, `setMyCommands`, `getUpdates` — all POST with `content-type: application/json` and retry with backoff (`withRetry`, `HttpRequestError` from `src/retry.js`).
 - `TokenPerformanceService` (`src/token-performance-service.ts:20`): `analyze`, `track`, `markMissed`, `label`, `formatReviewMessage`; also pure functions `formatAnalysisMessage`, `formatAnalysisTelegramMessage`, `parseTrackHours`. Handlers do not touch `GmgnClient` directly: all GMGN access goes through the service (`getTokenProfile` internally).
 - `src/config.ts`: `AppConfig` (telegram, trending, fastGrowth, monitor, analytics) and guards `isTrendingChain` / `TrendingChain` to validate the chain argument.
+- `src/config-overrides.ts`: `ConfigOverridesStore` (`read`/`write`) for the `/config` command (2026-11-27).
 - `src/token-performance-store.ts`: only the type-guard `isTokenLabel`.
 
 Typical data flow (`/analyze`): update text → address/chain parsing → `TokenPerformanceService.analyze` → `GmgnClient.getTokenProfile(chain, address)` → score with `analyzeFastGrowthToken` → persistence in the JSON store → `formatAnalysisTelegramMessage` → `sendMessage` to the configured chat.
@@ -113,6 +115,7 @@ Read in `src/config.ts`, consumed by these modules via `AppConfig`:
 - `TRENDING_CHAIN` (or `TRENDING_CHAINS`) — default chain for commands when `[chain]` is not passed.
 - `DEFAULT_TRACK_HOURS` — hours fallback in `/track`.
 - `TOKEN_ANALYTICS_STORE_PATH` — shown in `/status` and in `/track`/`/review` messages.
+- `CONFIG_OVERRIDES_STORE_PATH` — JSON file where `/config set` persists overrides (default `data/config-overrides.json`); applied over env config at startup (see spec 01).
 
 ## Edge cases and known risks
 

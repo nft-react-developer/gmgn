@@ -28,7 +28,7 @@ yarn smoke:gmgn-trending   # requires prior build
 
 ## Known state (do not "fix" without confirmation)
 
-- Runtime state is 100% in-memory: restarting loses snapshots and cooldowns (double alert possible).
+- Runtime state is 100% in-memory: restarting loses snapshots and cooldowns (double alert possible). Exception: `/config` overrides (`min_holders`, `min_mc`) persist in `data/config-overrides.json` and are applied over env config at startup.
 - Retry covers HTTP 408/429/5xx and any `TypeError`, which includes code bugs.
 - Risk fields absent from the GMGN response do not block a token (`isAboveIfPresent` filters).
 - Holder enrichment is best-effort: if it fails, the alert is still sent with a note.

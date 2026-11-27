@@ -196,13 +196,31 @@ function evaluateToken(
   const score = sumBuckets(breakdown);
   const reasons = formatReasons(breakdown);
 
+  const holderCount = toNumber(token.holder_count);
+  const marketCapUsd = toNumber(token.market_cap);
   const passesBaseThreshold =
     current.volumeUsd >= config.fastGrowth.minVolumeUsd &&
     toNumber(token.swaps) >= config.fastGrowth.minSwaps &&
     toNumber(token.liquidity) >= config.fastGrowth.minLiquidityUsd;
+  const thresholdRejections: string[] = [];
+
+  if (!passesBaseThreshold) {
+    thresholdRejections.push(
+      `base threshold: needs volume >= ${config.fastGrowth.minVolumeUsd}, swaps >= ${config.fastGrowth.minSwaps}, liquidity >= ${config.fastGrowth.minLiquidityUsd}`,
+    );
+  }
+
+  if (config.fastGrowth.minHolderCount > 0 && holderCount < config.fastGrowth.minHolderCount) {
+    thresholdRejections.push(`min holders: ${holderCount} < ${config.fastGrowth.minHolderCount}`);
+  }
+
+  if (config.fastGrowth.minMarketCapUsd > 0 && marketCapUsd < config.fastGrowth.minMarketCapUsd) {
+    thresholdRejections.push(`min market cap: $${formatCompact(marketCapUsd)} < $${formatCompact(config.fastGrowth.minMarketCapUsd)}`);
+  }
+
   const rejectionReasons = getRejectionReasons(
     manipulation.blockReasons,
-    passesBaseThreshold,
+    thresholdRejections,
     score,
     config,
   );
@@ -353,7 +371,7 @@ function scoreManipulation(
 
 function getRejectionReasons(
   manipulationBlockReasons: string[],
-  passesBaseThreshold: boolean,
+  thresholdRejections: string[],
   score: number,
   config: AppConfig,
 ): string[] {
@@ -363,11 +381,7 @@ function getRejectionReasons(
     rejectionReasons.push(`manipulation: ${reason}`);
   }
 
-  if (!passesBaseThreshold) {
-    rejectionReasons.push(
-      `base threshold: needs volume >= ${config.fastGrowth.minVolumeUsd}, swaps >= ${config.fastGrowth.minSwaps}, liquidity >= ${config.fastGrowth.minLiquidityUsd}`,
-    );
-  }
+  rejectionReasons.push(...thresholdRejections);
 
   if (score < config.fastGrowth.minTraderScore) {
     rejectionReasons.push(`score: ${score} < ${config.fastGrowth.minTraderScore}`);
