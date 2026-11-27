@@ -227,15 +227,17 @@ Allowed commands:
 
 - `/status`
 - `/config`: shows a summary of the current alert filters that can be changed at
-  runtime (`min_holders`, `min_mc` and `auto_buy`) with inline buttons below it
-  ("Set min holders" / "Set min MC" / "Turn auto buy ON|OFF"): tap one, then
-  reply with the new value (`/cancel` aborts). The text paths
-  `/config set min_holders <n>` / `/config set min_mc <usd>` /
+  runtime (`min_holders`, `min_mc`, `max_buys_day` and `auto_buy`) with inline
+  buttons below it ("Set min holders" / "Set min MC" / "Set max buys/day" /
+  "Turn auto buy ON|OFF"): tap one, then reply with the new value (`/cancel`
+  aborts). The text paths `/config set min_holders <n>` /
+  `/config set min_mc <usd>` / `/config set max_buys_day <n>` /
   `/config auto_buy on|off` also work. Changes apply immediately (from the
   next poll) and persist in `data/config-overrides.json`, so they survive
-  restarts. Setting a value to `0` disables the filter. Values set here take
-  precedence over `MIN_HOLDER_COUNT` / `MIN_MARKET_CAP_USD` / `AUTO_BUY_ENABLED`
-  from `.env`.
+  restarts. Setting a value to `0` disables the filter (`max_buys_day=0`
+  blocks all buys). Values set here take precedence over `MIN_HOLDER_COUNT` /
+  `MIN_MARKET_CAP_USD` / `AUTO_BUY_MAX_PER_DAY` / `AUTO_BUY_ENABLED` from
+  `.env`.
 - `/analyze <token-address> [chain]`: queries GMGN for that token, computes the current score
   and explains whether it would have alerted or which filter blocked it.
 - `/track <token-address> [hours] [chain]`: stores periodic token snapshots during

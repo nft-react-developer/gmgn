@@ -87,7 +87,7 @@ Note: `readNonNegativeNumber`/`readNumber` are not bounded above; a `MAX_RUG_RAT
 
 | Export | Type | Signature / shape |
 |---|---|---|
-| `FastGrowthOverrides` | type | `{ minHolderCount?: number; minMarketCapUsd?: number; autoBuyEnabled?: boolean }` — `autoBuyEnabled` added 2026-11-27 (boolean, applied over `config.autoBuy.enabled`) |
+| `FastGrowthOverrides` | type | `{ minHolderCount?: number; minMarketCapUsd?: number; autoBuyEnabled?: boolean; autoBuyMaxPerDay?: number }` — `autoBuyEnabled`/`autoBuyMaxPerDay` added 2026-11-27 (applied over `config.autoBuy.enabled`/`config.autoBuy.maxPerDay`) |
 | `ConfigOverridesStore` | class | `constructor(path: string)`; `read(): Promise<FastGrowthOverrides>` (returns `{}` on ENOENT; drops invalid values — only non-negative safe integers survive normalization); `write(overrides): Promise<void>` (mkdir + tmp file + rename, same pattern as `TokenPerformanceStore`) |
 | `applyFastGrowthOverrides` | function | `(config: AppConfig, overrides: FastGrowthOverrides): void` — **mutates** `config.fastGrowth` in place; absent keys leave the env-loaded value untouched |
 

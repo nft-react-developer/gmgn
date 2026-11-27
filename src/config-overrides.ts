@@ -6,6 +6,7 @@ export type FastGrowthOverrides = {
   minHolderCount?: number;
   minMarketCapUsd?: number;
   autoBuyEnabled?: boolean;
+  autoBuyMaxPerDay?: number;
 };
 
 export class ConfigOverridesStore {
@@ -44,6 +45,10 @@ export function applyFastGrowthOverrides(config: AppConfig, overrides: FastGrowt
   if (overrides.autoBuyEnabled !== undefined) {
     config.autoBuy.enabled = overrides.autoBuyEnabled;
   }
+
+  if (overrides.autoBuyMaxPerDay !== undefined) {
+    config.autoBuy.maxPerDay = overrides.autoBuyMaxPerDay;
+  }
 }
 
 function normalizeOverrides(raw: Partial<FastGrowthOverrides>): FastGrowthOverrides {
@@ -59,6 +64,10 @@ function normalizeOverrides(raw: Partial<FastGrowthOverrides>): FastGrowthOverri
 
   if (typeof raw.autoBuyEnabled === "boolean") {
     overrides.autoBuyEnabled = raw.autoBuyEnabled;
+  }
+
+  if (isNonNegativeInteger(raw.autoBuyMaxPerDay)) {
+    overrides.autoBuyMaxPerDay = raw.autoBuyMaxPerDay;
   }
 
   return overrides;

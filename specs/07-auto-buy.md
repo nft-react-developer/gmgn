@@ -35,7 +35,7 @@ The whole feature is gated behind `auto_buy`, **default off**, toggleable at run
 | `AUTO_BUY_ENABLED` | `false` | Overridable at runtime via `/config auto_buy on\|off`. |
 | `AUTO_BUY_BOT_USERNAME` | `solana_trojanbot` | Target bot, without `@`. |
 | `AUTO_BUY_AMOUNT_SOL` | `0.3` | Must be > 0. Button text matched is `<value> SOL`. |
-| `AUTO_BUY_MAX_PER_DAY` | `1` | `0` blocks every buy. Counts only executed clicks. |
+| `AUTO_BUY_MAX_PER_DAY` | `1` | `0` blocks every buy. Counts only executed clicks. Overridable at runtime via `/config set max_buys_day <n>` or the "Set max buys/day" button. |
 | `AUTO_BUY_RESPONSE_TIMEOUT_MS` | `30000` | Wait for the summary message (1s–300s). |
 | `AUTO_BUY_STATE_PATH` | `data/auto-buy-state.json` | Daily counter file. |
 | `TG_API_ID` / `TG_API_HASH` | — | From https://my.telegram.org. Required only when enabled. |
