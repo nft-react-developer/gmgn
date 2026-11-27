@@ -18,6 +18,7 @@ For product context and overall architecture, read the root documents first:
 | [04-telegram.md](04-telegram.md) | `telegram-notifier.ts`, `telegram-command-handler.ts` | Message sending/polling, command registration, chat_id authorization, dispatch of `/status` `/analyze` `/track` `/missed` `/label` `/review` `/help` |
 | [05-analytics-learning.md](05-analytics-learning.md) | `token-performance-service.ts`, `token-performance-store.ts` | Local learning: analysis, tracking, false negatives, labels, wallet reputation, persisted JSON schema |
 | [06-smoke-tests.md](06-smoke-tests.md) | `smoke-telegram.ts`, `smoke-gmgn-trending.ts` | What the smoke tests verify, how to run them, limitations |
+| [07-auto-buy.md](07-auto-buy.md) | `auto-buyer.ts`, `auto-buy-state-store.ts` | Userbot buys on the Trojan bot (teleproto/MTProto), daily limit, `/config auto_buy`, session handling |
 
 ## Conventions
 

@@ -10,10 +10,13 @@
     "dev": "tsx watch src/main.ts",
     "start": "tsx watch src/main.ts",
     "smoke:gmgn-trending": "node --env-file=.env dist/smoke-gmgn-trending.js",
-    "smoke:telegram": "node --env-file=.env dist/smoke-telegram.js"
+    "smoke:telegram": "node --env-file=.env dist/smoke-telegram.js",
+    "smoke:userbot-login": "node --env-file=.env dist/smoke-userbot-login.js",
+    "smoke:auto-buy": "node --env-file=.env dist/smoke-auto-buy.js"
   },
   "dependencies": {
     "gmgn-cli": "1.5.2",
+    "teleproto": "1.234.0",
     "tsx": "4.19.2"
   },
   "devDependencies": {

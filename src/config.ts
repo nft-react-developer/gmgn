@@ -12,6 +12,18 @@ export type TrendingProfile = {
   fallbackAddressSuffix: string;
 };
 
+export type AutoBuyConfig = {
+  enabled: boolean;
+  botUsername: string;
+  amountSol: number;
+  maxPerDay: number;
+  responseTimeoutMs: number;
+  apiId: number | undefined;
+  apiHash: string | undefined;
+  session: string | undefined;
+  statePath: string;
+};
+
 export type AppConfig = {
   gmgn: {
     apiKey: string;
@@ -45,6 +57,7 @@ export type AppConfig = {
   trending: TrendingProfile & {
     profiles: TrendingProfile[];
   };
+  autoBuy: AutoBuyConfig;
   fastGrowth: {
     minVolumeUsd: number;
     minSwaps: number;
@@ -122,6 +135,17 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     trending: {
       ...primaryTrendingProfile,
       profiles: trendingProfiles,
+    },
+    autoBuy: {
+      enabled: readBoolean(env.AUTO_BUY_ENABLED, false),
+      botUsername: env.AUTO_BUY_BOT_USERNAME?.trim() || "solana_trojanbot",
+      amountSol: readPositiveNumber(env.AUTO_BUY_AMOUNT_SOL, 0.3),
+      maxPerDay: readIntegerInRange(env.AUTO_BUY_MAX_PER_DAY, 1, 0, Number.MAX_SAFE_INTEGER),
+      responseTimeoutMs: readIntegerInRange(env.AUTO_BUY_RESPONSE_TIMEOUT_MS, 30_000, 1_000, 300_000),
+      apiId: readOptionalPositiveInteger(env.TG_API_ID, "TG_API_ID"),
+      apiHash: readOptionalSecret(env.TG_API_HASH),
+      session: readOptionalSecret(env.TG_USER_SESSION),
+      statePath: env.AUTO_BUY_STATE_PATH?.trim() || "data/auto-buy-state.json",
     },
     fastGrowth: {
       minVolumeUsd: readNonNegativeNumber(env.MIN_VOLUME_USD, 10_000),
@@ -324,6 +348,53 @@ function readNonNegativeNumber(value: string | undefined, fallback: number): num
   }
 
   return parsed;
+}
+
+function readPositiveNumber(value: string | undefined, fallback: number): number {
+  const parsed = readNumber(value, fallback);
+
+  if (parsed <= 0) {
+    throw new Error(`Expected a positive number, got: ${value}`);
+  }
+
+  return parsed;
+}
+
+function readOptionalPositiveInteger(value: string | undefined, key: string): number | undefined {
+  if (isBlank(value)) {
+    return undefined;
+  }
+
+  const parsed = Number(value);
+
+  if (!Number.isSafeInteger(parsed) || parsed <= 0) {
+    throw new Error(`Expected ${key} to be a positive integer`);
+  }
+
+  return parsed;
+}
+
+function readOptionalSecret(value: string | undefined): string | undefined {
+  const trimmed = value?.trim();
+  return trimmed === undefined || trimmed.length === 0 ? undefined : trimmed;
+}
+
+export function getMissingAutoBuyKeys(config: AutoBuyConfig): string[] {
+  const missingKeys: string[] = [];
+
+  if (config.apiId === undefined) {
+    missingKeys.push("TG_API_ID");
+  }
+
+  if (config.apiHash === undefined) {
+    missingKeys.push("TG_API_HASH");
+  }
+
+  if (config.session === undefined) {
+    missingKeys.push("TG_USER_SESSION");
+  }
+
+  return missingKeys;
 }
 
 function readIntegerInRange(

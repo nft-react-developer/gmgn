@@ -1,5 +1,8 @@
 import type { AppConfig, TrendingProfile } from "./config.js";
+import { getMissingAutoBuyKeys } from "./config.js";
 import { applyFastGrowthOverrides, ConfigOverridesStore } from "./config-overrides.js";
+import { AutoBuyer } from "./auto-buyer.js";
+import { AutoBuyStateStore } from "./auto-buy-state-store.js";
 import {
   FastGrowthDetector,
   type FastGrowthScan,
@@ -15,6 +18,14 @@ import { TokenPerformanceStore } from "./token-performance-store.js";
 export async function startMonitor(config: AppConfig): Promise<void> {
   const configOverrides = new ConfigOverridesStore(config.configOverrides.storePath);
   applyFastGrowthOverrides(config, await configOverrides.read());
+
+  if (config.autoBuy.enabled) {
+    const missingAutoBuyKeys = getMissingAutoBuyKeys(config.autoBuy);
+
+    if (missingAutoBuyKeys.length > 0) {
+      throw new Error(`Auto buy is enabled but missing environment variables: ${missingAutoBuyKeys.join(", ")}`);
+    }
+  }
 
   const gmgn = new GmgnClient(
     config.gmgn.apiKey,
@@ -36,6 +47,7 @@ export async function startMonitor(config: AppConfig): Promise<void> {
     new TokenPerformanceStore(config.analytics.storePath),
   );
   const telegramCommandHandler = new TelegramCommandHandler(telegram, config, tokenPerformance, configOverrides);
+  const autoBuyer = new AutoBuyer(config.autoBuy, new AutoBuyStateStore(config.autoBuy.statePath));
 
   await registerTelegramCommands(telegram);
   await telegram.sendMessage(buildStartupMessage(config));
@@ -48,7 +60,7 @@ export async function startMonitor(config: AppConfig): Promise<void> {
     runLoop("gmgn market", config.monitor.pollIntervalMs, async () => {
       for (const profile of config.trending.profiles) {
         try {
-          await collectMonitoringSnapshot(gmgn, telegram, fastGrowthDetector, tokenPerformance, config, profile);
+          await collectMonitoringSnapshot(gmgn, telegram, fastGrowthDetector, tokenPerformance, autoBuyer, config, profile);
         } catch (error) {
           console.error(formatRuntimeError(`gmgn market:${profile.chain}`, error));
         }
@@ -84,6 +96,7 @@ async function collectMonitoringSnapshot(
   telegram: TelegramNotifier,
   fastGrowthDetector: FastGrowthDetector,
   tokenPerformance: TokenPerformanceService,
+  autoBuyer: AutoBuyer,
   config: AppConfig,
   profile: TrendingProfile,
 ): Promise<void> {
@@ -106,6 +119,35 @@ async function collectMonitoringSnapshot(
     await tokenPerformance.recordAlertWalletIntelligence(alert.token, profile.chain);
     await telegram.sendMessage(formatFastGrowthAlertMessage(alert, profile.chain, repeatCount));
     await tokenPerformance.recordAlertSent(alert.token.address, profile.chain);
+    await maybeAutoBuy(autoBuyer, telegram, alert.token.address, profile.chain, repeatCount);
+  }
+}
+
+async function maybeAutoBuy(
+  autoBuyer: AutoBuyer,
+  telegram: TelegramNotifier,
+  tokenAddress: string,
+  chain: string,
+  repeatCount: number | undefined,
+): Promise<void> {
+  if (chain !== "sol") {
+    return;
+  }
+
+  if (repeatCount !== undefined && repeatCount > 0) {
+    return;
+  }
+
+  try {
+    const outcome = await autoBuyer.maybeBuy(tokenAddress);
+
+    console.info(`[monitor:auto-buy] ${outcome.status} address=${tokenAddress} detail=${outcome.detail}`);
+
+    if (outcome.status !== "disabled") {
+      await telegram.sendMessage(`🤖 Auto-buy: ${outcome.status}\n${outcome.detail}`);
+    }
+  } catch (error) {
+    console.error(formatRuntimeError("auto-buy", error));
   }
 }
 

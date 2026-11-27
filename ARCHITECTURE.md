@@ -12,7 +12,8 @@ This project is a small TypeScript service that polls GMGN trending tokens, filt
    - validates the launchpad source when enabled;
    - optionally narrows results to watched addresses;
    - evaluates fast-growth signals;
-   - sends Telegram alerts.
+   - sends Telegram alerts;
+   - on first-time `sol` alerts, optionally auto-buys through the Trojan bot when `auto_buy` is enabled.
 
 ## Components
 
@@ -23,11 +24,13 @@ This project is a small TypeScript service that polls GMGN trending tokens, filt
 | `src/monitor.ts` | Coordinates Telegram polling, per-chain market polling, source filtering, watched-token filtering, and alert delivery. |
 | `src/fast-growth-alert.ts` | Scores token momentum using volume, swaps, liquidity, price change, buy/sell pressure, rank improvement, and risk filters. |
 | `src/telegram-notifier.ts` | Sends Telegram messages and fetches Telegram updates. |
-| `src/telegram-command-handler.ts` | Handles `/status`, `/analyze`, `/track`, `/missed`, `/label`, `/review`, and `/help`, restricted to `TELEGRAM_CHAT_ID`. |
+| `src/telegram-command-handler.ts` | Handles `/status`, `/config`, `/analyze`, `/track`, `/missed`, `/label`, `/review`, and `/help`, restricted to `TELEGRAM_CHAT_ID`. |
+| `src/auto-buyer.ts` | Userbot (teleproto/MTProto, personal account) that sends the alerted CA to the Trojan bot and clicks the configured `<amount> SOL` inline button. Serialized interactions, daily limit, never throws. Disabled by default; toggle with `/config auto_buy on\|off`. |
+| `src/auto-buy-state-store.ts` | Persists the UTC daily buy counter in `data/auto-buy-state.json` so restarts do not reset the `AUTO_BUY_MAX_PER_DAY` safety limit. |
 | `src/token-performance-service.ts` | Runs manual token analysis, tracking, missed-opportunity capture, labels, and review summaries. |
 | `src/token-performance-store.ts` | Persists runtime analytics to a local JSON file with serialized writes. |
 | `src/retry.ts` | Provides shared retry/backoff behavior for transient HTTP and network failures. |
-| `src/smoke-*.ts` | Manual smoke tests for Telegram and GMGN connectivity. |
+| `src/smoke-*.ts` | Manual smoke tests for Telegram, GMGN connectivity, userbot login, and the auto-buy flow. |
 
 ## Data sources and outputs
 
@@ -37,6 +40,7 @@ This project is a small TypeScript service that polls GMGN trending tokens, filt
 | GMGN token details | Inbound | `GET /v1/token/info` and `GET /v1/token/security` feed `/analyze`, `/track`, `/missed`, and tracked-token refreshes. |
 | GMGN top holders | Inbound | The bot calls `GET /v1/market/token_top_holders` with `limit=100` only after a token passes the local fast-growth scan. Use it as alert enrichment; do not call it for every trending candidate. |
 | Telegram Bot API | Outbound | Sends startup, status, and fast-growth alert messages. |
+| Telegram MTProto (userbot) | Outbound/inbound | When `auto_buy` is on: sends the alerted CA to the Trojan bot from the operator's personal account and clicks the buy button (`teleproto`). Uses `TG_API_ID`/`TG_API_HASH`/`TG_USER_SESSION`. |
 | Telegram Bot API | Inbound | Polls bot commands and ignores all chats except the configured chat ID. |
 | Local analytics JSON | Inbound/outbound | Stores manual analyses, tracked snapshots, missed opportunities, and labels in `data/token-performance.json` by default. |
 | `.env` | Inbound | Runtime configuration and secrets. Secrets are not printed by the app. |

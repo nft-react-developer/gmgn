@@ -12,7 +12,7 @@ import { isTokenLabel } from "./token-performance-store.js";
 
 export const TELEGRAM_BOT_COMMANDS: TelegramBotCommand[] = [
   { command: "status", description: "Show monitor status and active filters" },
-  { command: "config", description: "Show or set alert filters (min holders, min market cap)" },
+  { command: "config", description: "Show or set filters (min holders, min market cap, auto buy)" },
   { command: "analyze", description: "Analyze a token address against current filters" },
   { command: "track", description: "Track a token performance window" },
   { command: "missed", description: "Save a missed token false negative" },
@@ -24,6 +24,7 @@ export const TELEGRAM_BOT_COMMANDS: TelegramBotCommand[] = [
 type ConfigKey = "min_holders" | "min_mc";
 
 const CONFIG_CALLBACK_PREFIX = "config:set:";
+const CONFIG_TOGGLE_CALLBACK = "config:toggle:auto_buy";
 
 export class TelegramCommandHandler {
   private nextUpdateId: number | undefined;
@@ -154,8 +155,15 @@ export class TelegramCommandHandler {
 
     const [action, key, rawValue] = args;
 
+    if (action === "auto_buy") {
+      await this.handleAutoBuyCommand(key);
+      return;
+    }
+
     if (action !== "set" || key === undefined || rawValue === undefined) {
-      await this.telegram.sendMessage("Usage: /config | /config set min_holders <n> | /config set min_mc <usd>");
+      await this.telegram.sendMessage(
+        "Usage: /config | /config set min_holders <n> | /config set min_mc <usd> | /config auto_buy on|off",
+      );
       return;
     }
 
@@ -174,6 +182,31 @@ export class TelegramCommandHandler {
     await this.applyConfigValue(key, value);
   }
 
+  private async handleAutoBuyCommand(value: string | undefined): Promise<void> {
+    if (value !== "on" && value !== "off") {
+      await this.telegram.sendMessage("Usage: /config auto_buy on|off");
+      return;
+    }
+
+    await this.applyAutoBuyEnabled(value === "on");
+  }
+
+  private async applyAutoBuyEnabled(enabled: boolean): Promise<void> {
+    const overrides = await this.configOverrides.read();
+
+    this.config.autoBuy.enabled = enabled;
+    overrides.autoBuyEnabled = enabled;
+
+    await this.configOverrides.write(overrides);
+    await this.telegram.sendMessage(
+      [
+        `Config updated: auto_buy=${enabled ? "on" : "off"} (amount ${this.config.autoBuy.amountSol} SOL, max ${this.config.autoBuy.maxPerDay}/day, bot @${this.config.autoBuy.botUsername}).`,
+        `Applies from the next alert and persists in ${this.config.configOverrides.storePath}.`,
+        enabled ? "⚠️ Real buys will be executed with the Trojan wallet on the next first-time alert." : "",
+      ].filter((line) => line.length > 0).join("\n"),
+    );
+  }
+
   private async handleCallbackQuery(query: NonNullable<TelegramUpdate["callback_query"]>): Promise<void> {
     const chatId = query.message?.chat.id;
 
@@ -182,6 +215,11 @@ export class TelegramCommandHandler {
     }
 
     await this.telegram.answerCallbackQuery(query.id);
+
+    if (query.data === CONFIG_TOGGLE_CALLBACK) {
+      await this.applyAutoBuyEnabled(!this.config.autoBuy.enabled);
+      return;
+    }
 
     if (query.data === undefined || !query.data.startsWith(CONFIG_CALLBACK_PREFIX)) {
       return;
@@ -318,14 +356,18 @@ function buildConfigMessage(config: AppConfig): TelegramMessage {
       "⚙️ Current alert filters:",
       `• Min holders: ${config.fastGrowth.minHolderCount === 0 ? "off" : config.fastGrowth.minHolderCount}`,
       `• Min market cap: ${config.fastGrowth.minMarketCapUsd === 0 ? "off" : `$${formatCompactUsd(config.fastGrowth.minMarketCapUsd)}`}`,
+      `• Auto buy: ${config.autoBuy.enabled ? "on ⚠️" : "off"} (${config.autoBuy.amountSol} SOL, max ${config.autoBuy.maxPerDay}/day, bot @${config.autoBuy.botUsername})`,
       "",
-      "Tap a button to change a value, or use /config set min_holders <n> | /config set min_mc <usd>",
+      "Tap a button to change a value, or use /config set min_holders <n> | /config set min_mc <usd> | /config auto_buy on|off",
     ].join("\n"),
     reply_markup: {
       inline_keyboard: [
         [
           { text: "Set min holders", callback_data: `${CONFIG_CALLBACK_PREFIX}min_holders` },
           { text: "Set min MC", callback_data: `${CONFIG_CALLBACK_PREFIX}min_mc` },
+        ],
+        [
+          { text: config.autoBuy.enabled ? "Turn auto buy OFF" : "Turn auto buy ON", callback_data: CONFIG_TOGGLE_CALLBACK },
         ],
       ],
     },

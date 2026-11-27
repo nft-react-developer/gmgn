@@ -1,7 +1,7 @@
 ---
 module: smoke-tests
-path: src/smoke-telegram.ts, src/smoke-gmgn-trending.ts
-updated: 2026-10-05
+path: src/smoke-telegram.ts, src/smoke-gmgn-trending.ts, src/smoke-userbot-login.ts, src/smoke-auto-buy.ts
+updated: 2026-11-27
 ---
 
 ## Purpose
@@ -48,6 +48,20 @@ Relevant types that cross their signature (defined in other modules):
 - Instantiates `GmgnClient` with `apiKey`, `baseUrl`, `retry`, `marketSource`, and `cliCommand` (`src/smoke-gmgn-trending.ts:6-12`).
 - Calls `getTrendingRank` with the **primary** trending profile (`config.trending`, which is `profiles[0]` extended, `src/config.ts:113-116`): `chain`, `interval`, `orderBy`, `direction` are passed as-is; `limit` is **clamped to `Math.min(config.trending.limit, 5)`** (`src/smoke-gmgn-trending.ts:17`) — a deliberate design decision to avoid punishing API quotas in a manual test.
 - Prints `GMGN trending smoke OK. Tokens returned: N` and then one line per token: `rank symbol address`, with `?? "-"` and `?? "UNKNOWN"` for the optional fields (`src/smoke-gmgn-trending.ts:24-26`).
+
+### smoke-userbot-login (2026-11-27)
+
+- Requires `TG_API_ID`/`TG_API_HASH` in `.env` (fails fast otherwise; `TG_USER_SESSION` is **not** needed — this smoke exists to generate it).
+- Interactive: `readline` prompts for phone number, the code Telegram sends, and the 2FA password if the account has one (`client.start({ phoneNumber, phoneCode, password, onError })` over an empty `StringSession`).
+- On success prints the string session (`client.session.save()`) with an explicit "keep it secret" warning; the operator pastes it as `TG_USER_SESSION`. Disconnects in a `finally`.
+- Real side effect: creates a new authorized session on the operator's Telegram account (visible in Settings → Devices).
+
+### smoke-auto-buy (2026-11-27)
+
+- Usage: `yarn smoke:auto-buy <token-address> [--click]` (argv parsed manually; the yarn script forwards extra args after `--`).
+- Requires the full auto-buy env (`TG_API_ID`, `TG_API_HASH`, `TG_USER_SESSION`) via `getMissingAutoBuyKeys`; connects with the same `StringSession` + `LogLevel.WARN` setup as `AutoBuyer`.
+- Sends the address to `AUTO_BUY_BOT_USERNAME`, polls for a reply with buttons (2s interval, `AUTO_BUY_RESPONSE_TIMEOUT_MS` timeout), prints the summary text and all detected button labels, and reports whether `findAmountButton` (imported from `auto-buyer.ts`, so the smoke tests the production matcher) finds the `<AUTO_BUY_AMOUNT_SOL> SOL` button.
+- **Does not click by default**: without `--click` it stops after reporting; with `--click` it presses the button — a REAL buy with the Trojan wallet. It bypasses the `AUTO_BUY_MAX_PER_DAY` counter on purpose (manual tool); the monitor path still enforces it.
 
 ### Non-obvious design decisions
 

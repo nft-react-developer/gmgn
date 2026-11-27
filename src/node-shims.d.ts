@@ -17,8 +17,18 @@ declare module "node:util" {
   export function promisify(fn: (...args: unknown[]) => unknown): (...args: unknown[]) => Promise<any>;
 }
 
+declare module "node:readline/promises" {
+  export function createInterface(options: { input: unknown; output: unknown }): {
+    question(query: string): Promise<string>;
+    close(): void;
+  };
+}
+
 declare const process: {
   env: Record<string, string | undefined>;
+  argv: string[];
+  stdin: unknown;
+  stdout: unknown;
   exitCode?: number;
   exit(code?: number): never;
   loadEnvFile?: (path?: string) => void;

@@ -5,6 +5,7 @@ import type { AppConfig } from "./config.js";
 export type FastGrowthOverrides = {
   minHolderCount?: number;
   minMarketCapUsd?: number;
+  autoBuyEnabled?: boolean;
 };
 
 export class ConfigOverridesStore {
@@ -39,6 +40,10 @@ export function applyFastGrowthOverrides(config: AppConfig, overrides: FastGrowt
   if (overrides.minMarketCapUsd !== undefined) {
     config.fastGrowth.minMarketCapUsd = overrides.minMarketCapUsd;
   }
+
+  if (overrides.autoBuyEnabled !== undefined) {
+    config.autoBuy.enabled = overrides.autoBuyEnabled;
+  }
 }
 
 function normalizeOverrides(raw: Partial<FastGrowthOverrides>): FastGrowthOverrides {
@@ -50,6 +55,10 @@ function normalizeOverrides(raw: Partial<FastGrowthOverrides>): FastGrowthOverri
 
   if (isNonNegativeInteger(raw.minMarketCapUsd)) {
     overrides.minMarketCapUsd = raw.minMarketCapUsd;
+  }
+
+  if (typeof raw.autoBuyEnabled === "boolean") {
+    overrides.autoBuyEnabled = raw.autoBuyEnabled;
   }
 
   return overrides;

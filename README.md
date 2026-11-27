@@ -76,6 +76,8 @@ yarn build
 yarn dev
 yarn smoke:telegram
 yarn smoke:gmgn-trending
+yarn smoke:userbot-login
+yarn smoke:auto-buy
 yarn start
 ```
 
@@ -225,13 +227,15 @@ Allowed commands:
 
 - `/status`
 - `/config`: shows a summary of the current alert filters that can be changed at
-  runtime (`min_holders` and `min_mc`) with two inline buttons below it
-  ("Set min holders" / "Set min MC"): tap one, then reply with the new value
-  (`/cancel` aborts). The text path `/config set min_holders <n>` /
-  `/config set min_mc <usd>` also works. Changes apply immediately (from the
+  runtime (`min_holders`, `min_mc` and `auto_buy`) with inline buttons below it
+  ("Set min holders" / "Set min MC" / "Turn auto buy ON|OFF"): tap one, then
+  reply with the new value (`/cancel` aborts). The text paths
+  `/config set min_holders <n>` / `/config set min_mc <usd>` /
+  `/config auto_buy on|off` also work. Changes apply immediately (from the
   next poll) and persist in `data/config-overrides.json`, so they survive
   restarts. Setting a value to `0` disables the filter. Values set here take
-  precedence over `MIN_HOLDER_COUNT` / `MIN_MARKET_CAP_USD` from `.env`.
+  precedence over `MIN_HOLDER_COUNT` / `MIN_MARKET_CAP_USD` / `AUTO_BUY_ENABLED`
+  from `.env`.
 - `/analyze <token-address> [chain]`: queries GMGN for that token, computes the current score
   and explains whether it would have alerted or which filter blocked it.
 - `/track <token-address> [hours] [chain]`: stores periodic token snapshots during
@@ -249,6 +253,41 @@ runtime data, not project configuration.
 
 On startup, the bot registers these commands with Telegram `setMyCommands`, so
 Telegram suggests them when typing `/`.
+
+## Auto buy (Trojan bot)
+
+⚠️ **This feature spends real SOL.** When `auto_buy` is on, the first alert of a
+`sol` token makes the bot — acting as **your personal Telegram account** via
+MTProto (`teleproto`), because bots cannot message other bots — send the token
+address to the Trojan bot, wait for its summary, and click the
+`<AUTO_BUY_AMOUNT_SOL> SOL` button. That click buys instantly with your Trojan
+wallet; there is no further confirmation.
+
+Safeguards:
+
+- `AUTO_BUY_ENABLED=false` by default; toggle at runtime with
+  `/config auto_buy on|off` (persisted in `data/config-overrides.json`).
+- `AUTO_BUY_MAX_PER_DAY=1` by default; the counter persists in
+  `data/auto-buy-state.json` (UTC days), so restarts do not reset it.
+- Only first-time alerts trigger a buy (repeats `(+N)` never do), and only on
+  the `sol` chain.
+- Every outcome (`bought`, `limit_reached`, `failed`) is logged and reported to
+  the alerts chat.
+
+Setup:
+
+1. Create an app at https://my.telegram.org and copy `TG_API_ID` / `TG_API_HASH`
+   into `.env`.
+2. Run `yarn build && yarn smoke:userbot-login` and follow the prompts (phone,
+   code, 2FA if enabled). Paste the printed session string as `TG_USER_SESSION`
+   in `.env`. **That string grants full access to your Telegram account: never
+   commit it or share it.**
+3. Optional dry check: `yarn smoke:auto-buy <token-address>` sends the address
+   to the bot and prints the summary and detected buttons without clicking
+   (add `--click` to actually press the buy button).
+4. Set `AUTO_BUY_AMOUNT_SOL` (default `0.3`), `AUTO_BUY_BOT_USERNAME` (default
+   `solana_trojanbot`) and `AUTO_BUY_MAX_PER_DAY` as needed, then enable with
+   `/config auto_buy on`.
 
 ## Wallet confidence MVP
 

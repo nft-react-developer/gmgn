@@ -69,6 +69,17 @@ Everything else in the system (`monitor.ts`, `gmgn-client.ts`, `telegram-notifie
 | `fastGrowth` | `maxRugRatio` | `0.3` | non-negative |
 | `fastGrowth` | `maxBundlerRate` | `0.3` | non-negative |
 | `fastGrowth` | `maxInsiderRate` | `0.3` | non-negative |
+| `autoBuy` | `enabled` | `false` | `readBoolean`; `AUTO_BUY_ENABLED`. Overridable via `/config auto_buy` (see spec 07). Change 2026-11-27. |
+| `autoBuy` | `botUsername` | `solana_trojanbot` | trim, fallback if blank; `AUTO_BUY_BOT_USERNAME` |
+| `autoBuy` | `amountSol` | `0.3` | `readPositiveNumber` (> 0); `AUTO_BUY_AMOUNT_SOL` |
+| `autoBuy` | `maxPerDay` | `1` (integer ≥ 0) | range; `AUTO_BUY_MAX_PER_DAY`. `0` blocks every buy. |
+| `autoBuy` | `responseTimeoutMs` | `30000` (range 1000–300000) | `readIntegerInRange`; `AUTO_BUY_RESPONSE_TIMEOUT_MS` |
+| `autoBuy` | `apiId` | `undefined` | `readOptionalPositiveInteger`; `TG_API_ID`. Optional unless auto buy is enabled — error message names the key, never the value. |
+| `autoBuy` | `apiHash` | `undefined` | `readOptionalSecret` (trim only, value never echoed); `TG_API_HASH` |
+| `autoBuy` | `session` | `undefined` | `readOptionalSecret`; `TG_USER_SESSION`. Full-access account credential — never log. |
+| `autoBuy` | `statePath` | `data/auto-buy-state.json` | trim, fallback if blank; `AUTO_BUY_STATE_PATH` |
+
+`getMissingAutoBuyKeys(config: AutoBuyConfig): string[]` (2026-11-27) returns which of `TG_API_ID`/`TG_API_HASH`/`TG_USER_SESSION` are absent; `startMonitor` fails fast with those key names when `autoBuy.enabled` is true. The TG keys are deliberately **not** in `requiredKeys`, so the monitor boots normally with auto buy off.
 
 Note: `readNonNegativeNumber`/`readNumber` are not bounded above; a `MAX_RUG_RATIO=99` passes validation and is only noticeable by the absence of alerts.
 
@@ -76,7 +87,7 @@ Note: `readNonNegativeNumber`/`readNumber` are not bounded above; a `MAX_RUG_RAT
 
 | Export | Type | Signature / shape |
 |---|---|---|
-| `FastGrowthOverrides` | type | `{ minHolderCount?: number; minMarketCapUsd?: number }` |
+| `FastGrowthOverrides` | type | `{ minHolderCount?: number; minMarketCapUsd?: number; autoBuyEnabled?: boolean }` — `autoBuyEnabled` added 2026-11-27 (boolean, applied over `config.autoBuy.enabled`) |
 | `ConfigOverridesStore` | class | `constructor(path: string)`; `read(): Promise<FastGrowthOverrides>` (returns `{}` on ENOENT; drops invalid values — only non-negative safe integers survive normalization); `write(overrides): Promise<void>` (mkdir + tmp file + rename, same pattern as `TokenPerformanceStore`) |
 | `applyFastGrowthOverrides` | function | `(config: AppConfig, overrides: FastGrowthOverrides): void` — **mutates** `config.fastGrowth` in place; absent keys leave the env-loaded value untouched |
 
