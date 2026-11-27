@@ -366,7 +366,7 @@ function buildConfigMessage(config: AppConfig): TelegramMessage {
       "⚙️ Current alert filters:",
       `• Min holders: ${config.fastGrowth.minHolderCount === 0 ? "off" : config.fastGrowth.minHolderCount}`,
       `• Min market cap: ${config.fastGrowth.minMarketCapUsd === 0 ? "off" : `$${formatCompactUsd(config.fastGrowth.minMarketCapUsd)}`}`,
-      `• Auto buy: ${config.autoBuy.enabled ? "on ⚠️" : "off"} (${config.autoBuy.amountSol} SOL, max ${config.autoBuy.maxPerDay}/day, bot @${config.autoBuy.botUsername})`,
+      `• Auto buy: ${config.autoBuy.enabled ? "on 🤖" : "off"} (${config.autoBuy.amountSol} SOL, max ${config.autoBuy.maxPerDay}/day, bot @${config.autoBuy.botUsername})`,
       "",
       "Tap a button to change a value, or use /config set min_holders <n> | /config set min_mc <usd> | /config set max_buys_day <n> | /config auto_buy on|off",
     ].join("\n"),
