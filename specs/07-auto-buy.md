@@ -36,6 +36,7 @@ The whole feature is gated behind `auto_buy`, **default off**, toggleable at run
 | `AUTO_BUY_BOT_USERNAME` | `solana_trojanbot` | Target bot, without `@`. |
 | `AUTO_BUY_AMOUNT_SOL` | `0.3` | Must be > 0. Button text matched is `<value> SOL`. |
 | `AUTO_BUY_MAX_PER_DAY` | `1` | `0` blocks every buy. Counts only executed clicks. Overridable at runtime via `/config set max_buys_day <n>` or the "Set max buys/day" button. |
+| `AUTO_BUY_MAX_MC_USD` | `700000` | Max token market cap eligible for auto buy; `0` = no max. Overridable via `/config set max_mc` or the "Set max MC (buy)" button (compact input: `750k`, `1M`). |
 | `AUTO_BUY_RESPONSE_TIMEOUT_MS` | `30000` | Wait for the summary message (1s–300s). |
 | `AUTO_BUY_STATE_PATH` | `data/auto-buy-state.json` | Daily counter file. |
 | `TG_API_ID` / `TG_API_HASH` | — | From https://my.telegram.org. Required only when enabled. |
@@ -47,7 +48,7 @@ Validation: the TG keys are **not** in `requiredKeys` (the monitor must boot wit
 
 ### Trigger (monitor integration)
 
-In `collectMonitoringSnapshot` (`src/monitor.ts`), after the alert message is sent, `maybeAutoBuy` runs with two guards: `chain === "sol"` and `repeatCount` 0/undefined (first-time alerts only; repeats `(+N)` never buy). Its own try/catch + `[monitor:auto-buy]` log line keep buyer failures from breaking the market loop. Every outcome except `disabled` is also reported to the Telegram chat as `🤖 Auto-buy: <status>`.
+In `collectMonitoringSnapshot` (`src/monitor.ts`), after the alert message is sent, `maybeAutoBuy` runs with these guards, in order: `chain === "sol"`, `repeatCount` 0/undefined (first-time alerts only; repeats `(+N)` never buy), `marketCapUsd >= fastGrowth.minMarketCapUsd` (when the min is > 0; same `min_mc` the alerts use), and `marketCapUsd <= autoBuy.maxMarketCapUsd` (when the max is > 0). MC-guard skips are logged as `[monitor:auto-buy] skipped ... reason=min_mc|max_mc` and are not reported to the chat. The `auto_buy` enabled flag itself is enforced inside `AutoBuyer.maybeBuy` (`disabled` outcome, also not reported). Its own try/catch + `[monitor:auto-buy]` log line keep buyer failures from breaking the market loop. Every outcome except `disabled` is also reported to the Telegram chat as `🤖 Auto-buy: <status>`.
 
 ### Buy flow (`AutoBuyer.buy`)
 

@@ -7,6 +7,7 @@ export type FastGrowthOverrides = {
   minMarketCapUsd?: number;
   autoBuyEnabled?: boolean;
   autoBuyMaxPerDay?: number;
+  autoBuyMaxMarketCapUsd?: number;
 };
 
 export class ConfigOverridesStore {
@@ -49,6 +50,10 @@ export function applyFastGrowthOverrides(config: AppConfig, overrides: FastGrowt
   if (overrides.autoBuyMaxPerDay !== undefined) {
     config.autoBuy.maxPerDay = overrides.autoBuyMaxPerDay;
   }
+
+  if (overrides.autoBuyMaxMarketCapUsd !== undefined) {
+    config.autoBuy.maxMarketCapUsd = overrides.autoBuyMaxMarketCapUsd;
+  }
 }
 
 function normalizeOverrides(raw: Partial<FastGrowthOverrides>): FastGrowthOverrides {
@@ -70,11 +75,19 @@ function normalizeOverrides(raw: Partial<FastGrowthOverrides>): FastGrowthOverri
     overrides.autoBuyMaxPerDay = raw.autoBuyMaxPerDay;
   }
 
+  if (isNonNegativeNumber(raw.autoBuyMaxMarketCapUsd)) {
+    overrides.autoBuyMaxMarketCapUsd = raw.autoBuyMaxMarketCapUsd;
+  }
+
   return overrides;
 }
 
 function isNonNegativeInteger(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function isNonNegativeNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
 }
 
 function isMissingFile(error: unknown): boolean {

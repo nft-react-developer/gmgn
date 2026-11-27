@@ -119,16 +119,17 @@ async function collectMonitoringSnapshot(
     await tokenPerformance.recordAlertWalletIntelligence(alert.token, profile.chain);
     await telegram.sendMessage(formatFastGrowthAlertMessage(alert, profile.chain, repeatCount));
     await tokenPerformance.recordAlertSent(alert.token.address, profile.chain);
-    await maybeAutoBuy(autoBuyer, telegram, alert.token.address, profile.chain, repeatCount);
+    await maybeAutoBuy(autoBuyer, telegram, alert, profile.chain, repeatCount, config);
   }
 }
 
 async function maybeAutoBuy(
   autoBuyer: AutoBuyer,
   telegram: TelegramNotifier,
-  tokenAddress: string,
+  alert: { token: TrendingToken },
   chain: string,
   repeatCount: number | undefined,
+  config: AppConfig,
 ): Promise<void> {
   if (chain !== "sol") {
     return;
@@ -138,10 +139,28 @@ async function maybeAutoBuy(
     return;
   }
 
-  try {
-    const outcome = await autoBuyer.maybeBuy(tokenAddress);
+  const marketCapUsd = toFiniteNumber(alert.token.market_cap);
+  const minMarketCapUsd = config.fastGrowth.minMarketCapUsd;
+  const maxMarketCapUsd = config.autoBuy.maxMarketCapUsd;
 
-    console.info(`[monitor:auto-buy] ${outcome.status} address=${tokenAddress} detail=${outcome.detail}`);
+  if (minMarketCapUsd > 0 && marketCapUsd < minMarketCapUsd) {
+    console.info(
+      `[monitor:auto-buy] skipped address=${alert.token.address} reason=min_mc $${marketCapUsd} < $${minMarketCapUsd}`,
+    );
+    return;
+  }
+
+  if (maxMarketCapUsd > 0 && marketCapUsd > maxMarketCapUsd) {
+    console.info(
+      `[monitor:auto-buy] skipped address=${alert.token.address} reason=max_mc $${marketCapUsd} > $${maxMarketCapUsd}`,
+    );
+    return;
+  }
+
+  try {
+    const outcome = await autoBuyer.maybeBuy(alert.token.address);
+
+    console.info(`[monitor:auto-buy] ${outcome.status} address=${alert.token.address} detail=${outcome.detail}`);
 
     if (outcome.status !== "disabled") {
       await telegram.sendMessage(`🤖 Auto-buy: ${outcome.status}\n${outcome.detail}`);
@@ -149,6 +168,11 @@ async function maybeAutoBuy(
   } catch (error) {
     console.error(formatRuntimeError("auto-buy", error));
   }
+}
+
+function toFiniteNumber(value: unknown): number {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : 0;
 }
 
 async function refreshTrackedTokens(tokenPerformance: TokenPerformanceService): Promise<void> {

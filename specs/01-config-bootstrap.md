@@ -73,6 +73,7 @@ Everything else in the system (`monitor.ts`, `gmgn-client.ts`, `telegram-notifie
 | `autoBuy` | `botUsername` | `solana_trojanbot` | trim, fallback if blank; `AUTO_BUY_BOT_USERNAME` |
 | `autoBuy` | `amountSol` | `0.3` | `readPositiveNumber` (> 0); `AUTO_BUY_AMOUNT_SOL` |
 | `autoBuy` | `maxPerDay` | `1` (integer ≥ 0) | range; `AUTO_BUY_MAX_PER_DAY`. `0` blocks every buy. |
+| `autoBuy` | `maxMarketCapUsd` | `700000` | `readNonNegativeNumber`; `AUTO_BUY_MAX_MC_USD`. `0` = no max. Overridable via `/config set max_mc` (accepts compact `750k`/`1M`). Change 2026-11-27. |
 | `autoBuy` | `responseTimeoutMs` | `30000` (range 1000–300000) | `readIntegerInRange`; `AUTO_BUY_RESPONSE_TIMEOUT_MS` |
 | `autoBuy` | `apiId` | `undefined` | `readOptionalPositiveInteger`; `TG_API_ID`. Optional unless auto buy is enabled — error message names the key, never the value. |
 | `autoBuy` | `apiHash` | `undefined` | `readOptionalSecret` (trim only, value never echoed); `TG_API_HASH` |
@@ -87,7 +88,7 @@ Note: `readNonNegativeNumber`/`readNumber` are not bounded above; a `MAX_RUG_RAT
 
 | Export | Type | Signature / shape |
 |---|---|---|
-| `FastGrowthOverrides` | type | `{ minHolderCount?: number; minMarketCapUsd?: number; autoBuyEnabled?: boolean; autoBuyMaxPerDay?: number }` — `autoBuyEnabled`/`autoBuyMaxPerDay` added 2026-11-27 (applied over `config.autoBuy.enabled`/`config.autoBuy.maxPerDay`) |
+| `FastGrowthOverrides` | type | `{ minHolderCount?: number; minMarketCapUsd?: number; autoBuyEnabled?: boolean; autoBuyMaxPerDay?: number; autoBuyMaxMarketCapUsd?: number }` — auto-buy keys added 2026-11-27 (applied over `config.autoBuy.enabled`/`maxPerDay`/`maxMarketCapUsd`) |
 | `ConfigOverridesStore` | class | `constructor(path: string)`; `read(): Promise<FastGrowthOverrides>` (returns `{}` on ENOENT; drops invalid values — only non-negative safe integers survive normalization); `write(overrides): Promise<void>` (mkdir + tmp file + rename, same pattern as `TokenPerformanceStore`) |
 | `applyFastGrowthOverrides` | function | `(config: AppConfig, overrides: FastGrowthOverrides): void` — **mutates** `config.fastGrowth` in place; absent keys leave the env-loaded value untouched |
 

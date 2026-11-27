@@ -17,6 +17,7 @@ export type AutoBuyConfig = {
   botUsername: string;
   amountSol: number;
   maxPerDay: number;
+  maxMarketCapUsd: number;
   responseTimeoutMs: number;
   apiId: number | undefined;
   apiHash: string | undefined;
@@ -141,6 +142,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       botUsername: env.AUTO_BUY_BOT_USERNAME?.trim() || "solana_trojanbot",
       amountSol: readPositiveNumber(env.AUTO_BUY_AMOUNT_SOL, 0.3),
       maxPerDay: readIntegerInRange(env.AUTO_BUY_MAX_PER_DAY, 1, 0, Number.MAX_SAFE_INTEGER),
+      maxMarketCapUsd: readNonNegativeNumber(env.AUTO_BUY_MAX_MC_USD, 700_000),
       responseTimeoutMs: readIntegerInRange(env.AUTO_BUY_RESPONSE_TIMEOUT_MS, 30_000, 1_000, 300_000),
       apiId: readOptionalPositiveInteger(env.TG_API_ID, "TG_API_ID"),
       apiHash: readOptionalSecret(env.TG_API_HASH),
