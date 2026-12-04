@@ -1,5 +1,6 @@
 import { isTrendingChain, type AppConfig, type TrendingChain } from "./config.js";
 import { ConfigOverridesStore } from "./config-overrides.js";
+import { AutoBuyStateStore } from "./auto-buy-state-store.js";
 import type { TelegramBotCommand, TelegramMessage, TelegramUpdate } from "./telegram-notifier.js";
 import { TelegramNotifier, buildAddressCodeMessage } from "./telegram-notifier.js";
 import {
@@ -25,6 +26,7 @@ type ConfigKey = "min_holders" | "min_mc" | "max_buys_day" | "max_mc";
 
 const CONFIG_CALLBACK_PREFIX = "config:set:";
 const CONFIG_TOGGLE_CALLBACK = "config:toggle:auto_buy";
+const CONFIG_RESET_BUYS_CALLBACK = "config:reset_buys_day";
 
 const CONFIG_KEY_LABELS: Record<ConfigKey, string> = {
   min_holders: "min holders",
@@ -42,6 +44,7 @@ export class TelegramCommandHandler {
     private readonly config: AppConfig,
     private readonly tokenPerformance: TokenPerformanceService,
     private readonly configOverrides: ConfigOverridesStore,
+    private readonly autoBuyState: AutoBuyStateStore,
   ) {}
 
   async discardPendingUpdates(): Promise<void> {
@@ -156,7 +159,8 @@ export class TelegramCommandHandler {
 
   private async handleConfig(args: string[]): Promise<void> {
     if (args.length === 0) {
-      await this.telegram.sendMessage(buildConfigMessage(this.config));
+      const buysToday = await this.autoBuyState.readToday();
+      await this.telegram.sendMessage(buildConfigMessage(this.config, buysToday.count));
       return;
     }
 
@@ -167,9 +171,14 @@ export class TelegramCommandHandler {
       return;
     }
 
+    if (action === "reset_buys") {
+      await this.handleResetBuys();
+      return;
+    }
+
     if (action !== "set" || key === undefined || rawValue === undefined) {
       await this.telegram.sendMessage(
-        "Usage: /config | /config set min_holders <n> | /config set min_mc <usd> | /config set max_buys_day <n> | /config set max_mc <usd, e.g. 750k or 1M> | /config auto_buy on|off",
+        "Usage: /config | /config set min_holders <n> | /config set min_mc <usd> | /config set max_buys_day <n> | /config set max_mc <usd, e.g. 750k or 1M> | /config auto_buy on|off | /config reset_buys",
       );
       return;
     }
@@ -214,6 +223,14 @@ export class TelegramCommandHandler {
     );
   }
 
+  private async handleResetBuys(): Promise<void> {
+    const state = await this.autoBuyState.resetToday();
+
+    await this.telegram.sendMessage(
+      `Daily buy counter reset: ${state.count}/${this.config.autoBuy.maxPerDay} buys today (UTC day ${state.day}). Auto buy can buy again from the next alert.`,
+    );
+  }
+
   private async handleCallbackQuery(query: NonNullable<TelegramUpdate["callback_query"]>): Promise<void> {
     const chatId = query.message?.chat.id;
 
@@ -225,6 +242,11 @@ export class TelegramCommandHandler {
 
     if (query.data === CONFIG_TOGGLE_CALLBACK) {
       await this.applyAutoBuyEnabled(!this.config.autoBuy.enabled);
+      return;
+    }
+
+    if (query.data === CONFIG_RESET_BUYS_CALLBACK) {
+      await this.handleResetBuys();
       return;
     }
 
@@ -362,15 +384,15 @@ function buildStatusMessage(config: AppConfig): string {
   ].join("\n");
 }
 
-function buildConfigMessage(config: AppConfig): TelegramMessage {
+function buildConfigMessage(config: AppConfig, buysToday: number): TelegramMessage {
   return {
     text: [
       "⚙️ Current alert filters:",
       `• Min holders: ${config.fastGrowth.minHolderCount === 0 ? "off" : config.fastGrowth.minHolderCount}`,
       `• Min market cap: ${config.fastGrowth.minMarketCapUsd === 0 ? "off" : `$${formatCompactUsd(config.fastGrowth.minMarketCapUsd)}`}`,
-      `• Auto buy: ${config.autoBuy.enabled ? "on 🤖" : "off"} (${config.autoBuy.amountSol} SOL, max ${config.autoBuy.maxPerDay}/day, max MC ${config.autoBuy.maxMarketCapUsd === 0 ? "off" : `$${formatCompactUsd(config.autoBuy.maxMarketCapUsd)}`}, bot @${config.autoBuy.botUsername})`,
+      `• Auto buy: ${config.autoBuy.enabled ? "on 🤖" : "off"} (${config.autoBuy.amountSol} SOL, ${buysToday}/${config.autoBuy.maxPerDay} buys today, max MC ${config.autoBuy.maxMarketCapUsd === 0 ? "off" : `$${formatCompactUsd(config.autoBuy.maxMarketCapUsd)}`}, bot @${config.autoBuy.botUsername})`,
       "",
-      "Tap a button to change a value, or use /config set min_holders <n> | /config set min_mc <usd> | /config set max_buys_day <n> | /config set max_mc <usd, e.g. 750k or 1M> | /config auto_buy on|off",
+      "Tap a button to change a value, or use /config set min_holders <n> | /config set min_mc <usd> | /config set max_buys_day <n> | /config set max_mc <usd, e.g. 750k or 1M> | /config auto_buy on|off | /config reset_buys",
     ].join("\n"),
     reply_markup: {
       inline_keyboard: [
@@ -384,6 +406,9 @@ function buildConfigMessage(config: AppConfig): TelegramMessage {
         ],
         [
           { text: config.autoBuy.enabled ? "Turn auto buy OFF" : "Turn auto buy ON", callback_data: CONFIG_TOGGLE_CALLBACK },
+        ],
+        [
+          { text: `Reset buys today (${buysToday}/${config.autoBuy.maxPerDay})`, callback_data: CONFIG_RESET_BUYS_CALLBACK },
         ],
       ],
     },

@@ -34,12 +34,24 @@ export class AutoBuyStateStore {
     const state = await this.readToday(now);
     const next: AutoBuyDailyState = { day: state.day, count: state.count + 1 };
 
-    await mkdir(dirname(this.path), { recursive: true });
-    const tmpPath = `${this.path}.tmp`;
-    await writeFile(tmpPath, `${JSON.stringify(next, null, 2)}\n`, "utf8");
-    await rename(tmpPath, this.path);
+    await this.write(next);
 
     return next;
+  }
+
+  async resetToday(now = new Date()): Promise<AutoBuyDailyState> {
+    const next: AutoBuyDailyState = { day: toDayKey(now), count: 0 };
+
+    await this.write(next);
+
+    return next;
+  }
+
+  private async write(state: AutoBuyDailyState): Promise<void> {
+    await mkdir(dirname(this.path), { recursive: true });
+    const tmpPath = `${this.path}.tmp`;
+    await writeFile(tmpPath, `${JSON.stringify(state, null, 2)}\n`, "utf8");
+    await rename(tmpPath, this.path);
   }
 }
 

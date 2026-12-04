@@ -46,8 +46,9 @@ export async function startMonitor(config: AppConfig): Promise<void> {
     config,
     new TokenPerformanceStore(config.analytics.storePath),
   );
-  const telegramCommandHandler = new TelegramCommandHandler(telegram, config, tokenPerformance, configOverrides);
-  const autoBuyer = new AutoBuyer(config.autoBuy, new AutoBuyStateStore(config.autoBuy.statePath));
+  const autoBuyState = new AutoBuyStateStore(config.autoBuy.statePath);
+  const telegramCommandHandler = new TelegramCommandHandler(telegram, config, tokenPerformance, configOverrides, autoBuyState);
+  const autoBuyer = new AutoBuyer(config.autoBuy, autoBuyState);
 
   await registerTelegramCommands(telegram);
   await telegram.sendMessage(buildStartupMessage(config));

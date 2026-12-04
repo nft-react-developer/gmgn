@@ -1,7 +1,7 @@
 ---
 module: auto-buy
 path: src/auto-buyer.ts, src/auto-buy-state-store.ts
-updated: 2026-11-27
+updated: 2026-12-04
 ---
 
 ## Purpose
@@ -26,7 +26,8 @@ The whole feature is gated behind `auto_buy`, **default off**, toggleable at run
 - `class AutoBuyStateStore` over `AUTO_BUY_STATE_PATH` (default `data/auto-buy-state.json`):
   - `readToday(now?): Promise<{ day: string; count: number }>` — returns `{ day: today, count: 0 }` if the file is missing or holds a different UTC day (`YYYY-MM-DD` via `toDayKey`).
   - `incrementToday(now?): Promise<state>` — atomic write (tmp + rename, same pattern as `ConfigOverridesStore`).
-- The daily counter is **persisted on purpose**: with the default limit of 1 buy/day, an in-memory counter would reset on every restart and defeat the safety limit. The rest of the buyer state (queue, MTProto client) is in-memory.
+  - `resetToday(now?): Promise<state>` (2026-12-04) — writes `{ day: today, count: 0 }` with the same atomic write; backs the `/config reset_buys` command and the "Reset buys today" button (see spec 04). Single-tap, no confirmation: it re-enables buying immediately because `AutoBuyer` re-reads the file on every buy.
+- The daily counter is **persisted on purpose**: with the default limit of 1 buy/day, an in-memory counter would reset on every restart and defeat the safety limit. The rest of the buyer state (queue, MTProto client) is in-memory. The store instance is shared between `AutoBuyer` and `TelegramCommandHandler` (wired in `startMonitor`).
 
 ### Configuration (`AppConfig.autoBuy`, see spec 01)
 
@@ -35,7 +36,7 @@ The whole feature is gated behind `auto_buy`, **default off**, toggleable at run
 | `AUTO_BUY_ENABLED` | `false` | Overridable at runtime via `/config auto_buy on\|off`. |
 | `AUTO_BUY_BOT_USERNAME` | `solana_trojanbot` | Target bot, without `@`. |
 | `AUTO_BUY_AMOUNT_SOL` | `0.3` | Must be > 0. Button text matched is `<value> SOL`. |
-| `AUTO_BUY_MAX_PER_DAY` | `1` | `0` blocks every buy. Counts only executed clicks. Overridable at runtime via `/config set max_buys_day <n>` or the "Set max buys/day" button. |
+| `AUTO_BUY_MAX_PER_DAY` | `1` | `0` blocks every buy. Counts only executed clicks. Overridable at runtime via `/config set max_buys_day <n>` or the "Set max buys/day" button. The counter itself can be reset for today via `/config reset_buys` or the "Reset buys today (n/max)" button. |
 | `AUTO_BUY_MAX_MC_USD` | `700000` | Max token market cap eligible for auto buy; `0` = no max. Overridable via `/config set max_mc` or the "Set max MC (buy)" button (compact input: `750k`, `1M`). |
 | `AUTO_BUY_RESPONSE_TIMEOUT_MS` | `30000` | Wait for the summary message (1s–300s). |
 | `AUTO_BUY_STATE_PATH` | `data/auto-buy-state.json` | Daily counter file. |

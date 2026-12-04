@@ -229,11 +229,13 @@ Allowed commands:
 - `/config`: shows a summary of the current alert filters that can be changed at
   runtime (`min_holders`, `min_mc`, `max_buys_day`, `max_mc` and `auto_buy`)
   with inline buttons below it ("Set min holders" / "Set min MC" /
-  "Set max buys/day" / "Set max MC (buy)" / "Turn auto buy ON|OFF"): tap one,
+  "Set max buys/day" / "Set max MC (buy)" / "Turn auto buy ON|OFF" /
+  "Reset buys today (n/max)"): tap one,
   then reply with the new value (`/cancel` aborts). The text paths
   `/config set min_holders <n>` / `/config set min_mc <usd>` /
   `/config set max_buys_day <n>` / `/config set max_mc <usd>` /
-  `/config auto_buy on|off` also work. `max_mc` accepts compact amounts:
+  `/config auto_buy on|off` / `/config reset_buys` also work. `max_mc` accepts
+  compact amounts:
   `750k`, `750K`, `1M`, `1m`, `1.5M` or plain `500000`. Changes apply
   immediately (from the next poll) and persist in
   `data/config-overrides.json`, so they survive restarts. Setting a value to
@@ -273,7 +275,9 @@ Safeguards:
 - `AUTO_BUY_ENABLED=false` by default; toggle at runtime with
   `/config auto_buy on|off` (persisted in `data/config-overrides.json`).
 - `AUTO_BUY_MAX_PER_DAY=1` by default; the counter persists in
-  `data/auto-buy-state.json` (UTC days), so restarts do not reset it.
+  `data/auto-buy-state.json` (UTC days), so restarts do not reset it. It can be
+  reset manually for today with `/config reset_buys` or the
+  "Reset buys today (n/max)" button in `/config` (single tap, no confirmation).
 - Only first-time alerts trigger a buy (repeats `(+N)` never do), and only on
   the `sol` chain.
 - The token's market cap must pass the range check: at or above `min_mc` (the
