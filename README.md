@@ -231,14 +231,17 @@ Allowed commands:
 
 - `/status`
 - `/config`: shows a summary of the current alert filters that can be changed at
-  runtime (`min_holders`, `min_mc`, `max_buys_day`, `max_mc` and `auto_buy`)
+  runtime (`min_holders`, `min_mc`, `amount_sol`, `max_buys_day`, `max_mc` and
+  `auto_buy`)
   with inline buttons below it ("Set min holders" / "Set min MC" /
-  "Set max buys/day" / "Set max MC (buy)" / "Turn auto buy ON|OFF" /
+  "Set max buys/day" / "Set max MC (buy)" / "Set buy amount" /
+  "Turn auto buy ON|OFF" /
   "Fast-growth buy ON|OFF" / "Creator buy ON|OFF" /
   "Reset buys today (n/max)"): tap one,
   then reply with the new value (`/cancel` aborts). The text paths
   `/config set min_holders <n>` / `/config set min_mc <usd>` /
-  `/config set max_buys_day <n>` / `/config set max_mc <usd>` /
+  `/config set amount_sol <sol, e.g. 0.5>` / `/config set max_buys_day <n>` /
+  `/config set max_mc <usd>` /
   `/config auto_buy on|off` / `/config fast_growth_buy on|off` /
   `/config creator_buy on|off` / `/config reset_buys` also work. `max_mc` accepts
   compact amounts:
@@ -274,8 +277,9 @@ Telegram suggests them when typing `/`.
 `sol` token makes the bot — acting as **your personal Telegram account** via
 MTProto (`teleproto`), because bots cannot message other bots — send the token
 address to the Trojan bot, wait for its summary, and click the
-`<AUTO_BUY_AMOUNT_SOL> SOL` button. That click buys instantly with your Trojan
-wallet; there is no further confirmation.
+`<AUTO_BUY_AMOUNT_SOL> SOL` buy button (matched with or without the `Buy `
+prefix, e.g. both `0.5 SOL` and `Buy 0.5 SOL` work). That click buys instantly
+with your Trojan wallet; there is no further confirmation.
 
 Safeguards:
 

@@ -164,13 +164,20 @@ export function findAmountButton(message: CustomMessage, amountSol: number): Mes
 
   for (const row of (message as CustomMessage).buttons ?? []) {
     for (const button of row) {
-      if (normalizeButtonText(button.text) === target) {
+      if (matchesAmountButton(normalizeButtonText(button.text), target)) {
         return button;
       }
     }
   }
 
   return undefined;
+}
+
+function matchesAmountButton(normalizedText: string, target: string): boolean {
+  // Trojan renders buy buttons as "Buy 0.5 SOL" (or decorated variants like
+  // "✅ 0.3 SOL ✏️" that normalization already strips). Accept an optional
+  // leading "buy" so both shapes match, while "Sell 0.5 SOL" never does.
+  return normalizedText === target || (normalizedText.startsWith("buy") && normalizedText.slice(3) === target);
 }
 
 function normalizeButtonText(text: string): string {

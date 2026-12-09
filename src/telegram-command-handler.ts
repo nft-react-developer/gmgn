@@ -22,7 +22,7 @@ export const TELEGRAM_BOT_COMMANDS: TelegramBotCommand[] = [
   { command: "help", description: "Show available commands" },
 ];
 
-type ConfigKey = "min_holders" | "min_mc" | "max_buys_day" | "max_mc";
+type ConfigKey = "min_holders" | "min_mc" | "amount_sol" | "max_buys_day" | "max_mc";
 
 const CONFIG_CALLBACK_PREFIX = "config:set:";
 const CONFIG_TOGGLE_CALLBACK = "config:toggle:auto_buy";
@@ -33,6 +33,7 @@ const CONFIG_RESET_BUYS_CALLBACK = "config:reset_buys_day";
 const CONFIG_KEY_LABELS: Record<ConfigKey, string> = {
   min_holders: "min holders",
   min_mc: "min market cap (USD)",
+  amount_sol: "buy amount (SOL, must match a Trojan button like 0.3 or 0.5)",
   max_buys_day: "max auto-buy operations per day",
   max_mc: "max market cap for auto buy (USD, accepts 750k / 1M)",
 };
@@ -190,13 +191,13 @@ export class TelegramCommandHandler {
 
     if (action !== "set" || key === undefined || rawValue === undefined) {
       await this.telegram.sendMessage(
-        "Usage: /config | /config set min_holders <n> | /config set min_mc <usd> | /config set max_buys_day <n> | /config set max_mc <usd, e.g. 750k or 1M> | /config auto_buy on|off | /config fast_growth_buy on|off | /config creator_buy on|off | /config reset_buys",
+        "Usage: /config | /config set min_holders <n> | /config set min_mc <usd> | /config set amount_sol <sol, e.g. 0.5> | /config set max_buys_day <n> | /config set max_mc <usd, e.g. 750k or 1M> | /config auto_buy on|off | /config fast_growth_buy on|off | /config creator_buy on|off | /config reset_buys",
       );
       return;
     }
 
     if (!isConfigKey(key)) {
-      await this.telegram.sendMessage(`Unknown config key: ${key}. Supported keys: min_holders, min_mc, max_buys_day, max_mc.`);
+      await this.telegram.sendMessage(`Unknown config key: ${key}. Supported keys: min_holders, min_mc, amount_sol, max_buys_day, max_mc.`);
       return;
     }
 
@@ -357,6 +358,9 @@ export class TelegramCommandHandler {
     } else if (key === "min_mc") {
       this.config.fastGrowth.minMarketCapUsd = value;
       overrides.minMarketCapUsd = value;
+    } else if (key === "amount_sol") {
+      this.config.autoBuy.amountSol = value;
+      overrides.autoBuyAmountSol = value;
     } else if (key === "max_buys_day") {
       this.config.autoBuy.maxPerDay = value;
       overrides.autoBuyMaxPerDay = value;
@@ -368,7 +372,7 @@ export class TelegramCommandHandler {
     await this.configOverrides.write(overrides);
     await this.telegram.sendMessage(
       [
-        `Config updated: min_holders=${this.config.fastGrowth.minHolderCount}, min_mc=$${this.config.fastGrowth.minMarketCapUsd}, max_buys_day=${this.config.autoBuy.maxPerDay}, max_mc=${this.config.autoBuy.maxMarketCapUsd === 0 ? "off" : `$${formatCompactUsd(this.config.autoBuy.maxMarketCapUsd)}`}.`,
+        `Config updated: min_holders=${this.config.fastGrowth.minHolderCount}, min_mc=$${this.config.fastGrowth.minMarketCapUsd}, amount_sol=${this.config.autoBuy.amountSol}, max_buys_day=${this.config.autoBuy.maxPerDay}, max_mc=${this.config.autoBuy.maxMarketCapUsd === 0 ? "off" : `$${formatCompactUsd(this.config.autoBuy.maxMarketCapUsd)}`}.`,
         `Applies from the next poll and persists in ${this.config.configOverrides.storePath}.`,
       ].join("\n"),
     );
@@ -461,7 +465,7 @@ function buildConfigMessage(config: AppConfig, buysToday: number): TelegramMessa
       `• Fast-growth buy: ${config.autoBuy.fastGrowthEnabled ? "on" : "off"}`,
       `• Creator buy: ${config.autoBuy.creatorEnabled ? "on" : "off"}`,
       "",
-      "Tap a button to change a value, or use /config set min_holders <n> | /config set min_mc <usd> | /config set max_buys_day <n> | /config set max_mc <usd, e.g. 750k or 1M> | /config auto_buy on|off | /config fast_growth_buy on|off | /config creator_buy on|off | /config reset_buys",
+      "Tap a button to change a value, or use /config set min_holders <n> | /config set min_mc <usd> | /config set amount_sol <sol, e.g. 0.5> | /config set max_buys_day <n> | /config set max_mc <usd, e.g. 750k or 1M> | /config auto_buy on|off | /config fast_growth_buy on|off | /config creator_buy on|off | /config reset_buys",
     ].join("\n"),
     reply_markup: {
       inline_keyboard: [
@@ -472,6 +476,7 @@ function buildConfigMessage(config: AppConfig, buysToday: number): TelegramMessa
         [
           { text: "Set max buys/day", callback_data: `${CONFIG_CALLBACK_PREFIX}max_buys_day` },
           { text: "Set max MC (buy)", callback_data: `${CONFIG_CALLBACK_PREFIX}max_mc` },
+          { text: "Set buy amount", callback_data: `${CONFIG_CALLBACK_PREFIX}amount_sol` },
         ],
         [
           { text: config.autoBuy.enabled ? "Turn auto buy OFF" : "Turn auto buy ON", callback_data: CONFIG_TOGGLE_CALLBACK },
@@ -489,12 +494,17 @@ function buildConfigMessage(config: AppConfig, buysToday: number): TelegramMessa
 }
 
 function isConfigKey(value: string): value is ConfigKey {
-  return value === "min_holders" || value === "min_mc" || value === "max_buys_day" || value === "max_mc";
+  return value === "min_holders" || value === "min_mc" || value === "amount_sol" || value === "max_buys_day" || value === "max_mc";
 }
 
 function parseConfigValue(key: ConfigKey, rawValue: string): number | undefined {
   if (key === "max_mc") {
     return parseCompactUsd(rawValue);
+  }
+
+  if (key === "amount_sol") {
+    const value = Number(rawValue);
+    return Number.isFinite(value) && value > 0 && value <= 100 ? value : undefined;
   }
 
   const value = Number(rawValue);
@@ -504,6 +514,10 @@ function parseConfigValue(key: ConfigKey, rawValue: string): number | undefined 
 function configValueHint(key: ConfigKey): string {
   if (key === "max_mc") {
     return "Expected a non-negative USD amount, plain (500000) or compact (750k, 1M); 0 disables the max";
+  }
+
+  if (key === "amount_sol") {
+    return "Expected a positive SOL amount that matches a Trojan buy button (e.g. 0.3 or 0.5)";
   }
 
   return `Expected a non-negative integer${key === "max_buys_day" ? ", 0 blocks all buys" : ", 0 disables the filter"}`;

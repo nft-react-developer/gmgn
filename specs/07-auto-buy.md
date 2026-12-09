@@ -19,7 +19,7 @@ The whole feature is gated behind `auto_buy`, **default off**, toggleable at run
 - `class AutoBuyer`:
   - `constructor(config: AutoBuyConfig, stateStore: AutoBuyStateStore)` — everything by injection.
   - `maybeBuy(tokenAddress: string): Promise<AutoBuyOutcome>` — **never throws**; all errors are captured into `{ status: "failed", detail }`. Calls are serialized through an internal promise queue so two alerts never interact with the Trojan bot at the same time.
-- `findAmountButton(message: CustomMessage, amountSol: number): MessageButton | undefined` — exported for the smoke test. Normalizes button text (`toLowerCase` + strip everything except `[a-z0-9.]`) and compares against `"<amount> SOL"` normalized the same way, so `✅ 0.3 SOL ✏️` matches `0.3`.
+- `findAmountButton(message: CustomMessage, amountSol: number): MessageButton | undefined` — exported for the smoke test. Normalizes button text (`toLowerCase` + strip everything except `[a-z0-9.]`) and compares against `"<amount> SOL"` normalized the same way, so `✅ 0.3 SOL ✏️` matches `0.3`. Since 2026-12-09 it also accepts an optional leading `buy`: `Buy 0.5 SOL` matches `0.5`, while `Sell 0.5 SOL` never matches.
 
 ### `src/auto-buy-state-store.ts`
 
@@ -37,7 +37,7 @@ The whole feature is gated behind `auto_buy`, **default off**, toggleable at run
 | `AUTO_BUY_FAST_GROWTH_ENABLED` | `true` | Whether fast-growth alerts trigger buys. `false` = buy only on creator wallet alerts (2026-12-09); creator alerts ignore this flag and buy whenever `auto_buy` is on. Overridable at runtime via `/config fast_growth_buy on\|off`. Both paths share `AUTO_BUY_MAX_PER_DAY`. |
 | `AUTO_BUY_CREATOR_ENABLED` | `true` (2026-12-09) | Whether creator wallet alerts trigger buys (see spec 08). `false` keeps the alerts but skips the buy. Overridable at runtime via `/config creator_buy on\|off`. |
 | `AUTO_BUY_BOT_USERNAME` | `solana_trojanbot` | Target bot, without `@`. |
-| `AUTO_BUY_AMOUNT_SOL` | `0.3` | Must be > 0. Button text matched is `<value> SOL`. |
+| `AUTO_BUY_AMOUNT_SOL` | `0.3` | Must be > 0. Button text matched is `<value> SOL` (with or without a `Buy ` prefix). Must match a buy button Trojan actually shows (e.g. `0.3`, `0.5`); otherwise the buy fails with `failed` and the log shows the observed labels. Overridable at runtime via `/config set amount_sol <n>` or the "Set buy amount" button. |
 | `AUTO_BUY_MAX_PER_DAY` | `1` | `0` blocks every buy. Counts only executed clicks. Overridable at runtime via `/config set max_buys_day <n>` or the "Set max buys/day" button. The counter itself can be reset for today via `/config reset_buys` or the "Reset buys today (n/max)" button. |
 | `AUTO_BUY_MAX_MC_USD` | `700000` | Max token market cap eligible for auto buy; `0` = no max. Overridable via `/config set max_mc` or the "Set max MC (buy)" button (compact input: `750k`, `1M`). |
 | `AUTO_BUY_RESPONSE_TIMEOUT_MS` | `30000` | Wait for the summary message (1s–300s). |
@@ -67,7 +67,7 @@ In `collectMonitoringSnapshot` (`src/monitor.ts`), after the alert message is se
 
 - **Real money**: the amount-button click buys instantly with the Trojan wallet — there is no second confirmation step in Trojan's flow.
 - `TG_USER_SESSION` grants full access to the Telegram account. It is read with `readOptionalSecret` (trim only) so no config validator can echo it into an error message. Keep it out of logs and git.
-- Button matching is text-based: if Trojan renames its buttons (e.g. `0.3 SOL` → `Buy 0.3`), every buy fails with `failed` and the log shows the observed labels. Adjust `normalizeButtonText`/`findAmountButton` accordingly.
+- Button matching is text-based: `findAmountButton` (2026-12-09) normalizes and accepts `<amount> SOL` with an optional `Buy ` prefix (`Buy 0.5 SOL` ✓, `Sell 0.5 SOL` ✗). If Trojan renames its buttons to something else entirely, every buy fails with `failed` and the log shows the observed labels — adjust `matchesAmountButton` accordingly.
 - Userbot automation can trip Telegram anti-spam; the default volume (≤1 buy/day) makes this unlikely, but raising `AUTO_BUY_MAX_PER_DAY` increases the risk.
 - The daily counter uses **UTC** days (`toISOString().slice(0, 10)`), not local time.
 - `teleproto` pulls `node-localstorage` but `StringSession` keeps everything in memory — nothing is written outside `AUTO_BUY_STATE_PATH`.

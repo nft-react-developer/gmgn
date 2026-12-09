@@ -8,6 +8,7 @@ export type FastGrowthOverrides = {
   autoBuyEnabled?: boolean;
   autoBuyFastGrowthEnabled?: boolean;
   autoBuyCreatorEnabled?: boolean;
+  autoBuyAmountSol?: number;
   autoBuyMaxPerDay?: number;
   autoBuyMaxMarketCapUsd?: number;
 };
@@ -57,6 +58,10 @@ export function applyFastGrowthOverrides(config: AppConfig, overrides: FastGrowt
     config.autoBuy.creatorEnabled = overrides.autoBuyCreatorEnabled;
   }
 
+  if (overrides.autoBuyAmountSol !== undefined) {
+    config.autoBuy.amountSol = overrides.autoBuyAmountSol;
+  }
+
   if (overrides.autoBuyMaxPerDay !== undefined) {
     config.autoBuy.maxPerDay = overrides.autoBuyMaxPerDay;
   }
@@ -89,6 +94,10 @@ function normalizeOverrides(raw: Partial<FastGrowthOverrides>): FastGrowthOverri
     overrides.autoBuyCreatorEnabled = raw.autoBuyCreatorEnabled;
   }
 
+  if (isPositiveNumber(raw.autoBuyAmountSol)) {
+    overrides.autoBuyAmountSol = raw.autoBuyAmountSol;
+  }
+
   if (isNonNegativeInteger(raw.autoBuyMaxPerDay)) {
     overrides.autoBuyMaxPerDay = raw.autoBuyMaxPerDay;
   }
@@ -106,6 +115,10 @@ function isNonNegativeInteger(value: unknown): value is number {
 
 function isNonNegativeNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
+function isPositiveNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
 }
 
 function isMissingFile(error: unknown): boolean {
