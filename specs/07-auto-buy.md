@@ -1,7 +1,7 @@
 ---
 module: auto-buy
 path: src/auto-buyer.ts, src/auto-buy-state-store.ts
-updated: 2026-12-04
+updated: 2026-12-09
 ---
 
 ## Purpose
@@ -34,6 +34,8 @@ The whole feature is gated behind `auto_buy`, **default off**, toggleable at run
 | Env var | Default | Notes |
 |---|---|---|
 | `AUTO_BUY_ENABLED` | `false` | Overridable at runtime via `/config auto_buy on\|off`. |
+| `AUTO_BUY_FAST_GROWTH_ENABLED` | `true` | Whether fast-growth alerts trigger buys. `false` = buy only on creator wallet alerts (2026-12-09); creator alerts ignore this flag and buy whenever `auto_buy` is on. Overridable at runtime via `/config fast_growth_buy on\|off`. Both paths share `AUTO_BUY_MAX_PER_DAY`. |
+| `AUTO_BUY_CREATOR_ENABLED` | `true` (2026-12-09) | Whether creator wallet alerts trigger buys (see spec 08). `false` keeps the alerts but skips the buy. Overridable at runtime via `/config creator_buy on\|off`. |
 | `AUTO_BUY_BOT_USERNAME` | `solana_trojanbot` | Target bot, without `@`. |
 | `AUTO_BUY_AMOUNT_SOL` | `0.3` | Must be > 0. Button text matched is `<value> SOL`. |
 | `AUTO_BUY_MAX_PER_DAY` | `1` | `0` blocks every buy. Counts only executed clicks. Overridable at runtime via `/config set max_buys_day <n>` or the "Set max buys/day" button. The counter itself can be reset for today via `/config reset_buys` or the "Reset buys today (n/max)" button. |
@@ -49,7 +51,7 @@ Validation: the TG keys are **not** in `requiredKeys` (the monitor must boot wit
 
 ### Trigger (monitor integration)
 
-In `collectMonitoringSnapshot` (`src/monitor.ts`), after the alert message is sent, `maybeAutoBuy` runs with these guards, in order: `chain === "sol"`, `repeatCount` 0/undefined (first-time alerts only; repeats `(+N)` never buy), `marketCapUsd >= fastGrowth.minMarketCapUsd` (when the min is > 0; same `min_mc` the alerts use), and `marketCapUsd <= autoBuy.maxMarketCapUsd` (when the max is > 0). MC-guard skips are logged as `[monitor:auto-buy] skipped ... reason=min_mc|max_mc` and are not reported to the chat. The `auto_buy` enabled flag itself is enforced inside `AutoBuyer.maybeBuy` (`disabled` outcome, also not reported). Its own try/catch + `[monitor:auto-buy]` log line keep buyer failures from breaking the market loop. Every outcome except `disabled` is also reported to the Telegram chat as `🤖 Auto-buy: <status>`.
+In `collectMonitoringSnapshot` (`src/monitor.ts`), after the alert message is sent, `maybeAutoBuy` runs with these guards, in order: `config.autoBuy.fastGrowthEnabled` (2026-12-09; `AUTO_BUY_FAST_GROWTH_ENABLED` at boot, runtime-toggleable via `/config fast_growth_buy on|off` — when `false` fast-growth alerts never buy; creator wallet alerts are unaffected, see spec 08), `chain === "sol"`, `repeatCount` 0/undefined (first-time alerts only; repeats `(+N)` never buy), `marketCapUsd >= fastGrowth.minMarketCapUsd` (when the min is > 0; same `min_mc` the alerts use), and `marketCapUsd <= autoBuy.maxMarketCapUsd` (when the max is > 0). MC-guard skips are logged as `[monitor:auto-buy] skipped ... reason=min_mc|max_mc` and are not reported to the chat. The `auto_buy` enabled flag itself is enforced inside `AutoBuyer.maybeBuy` (`disabled` outcome, also not reported). Its own try/catch + `[monitor:auto-buy]` log line keep buyer failures from breaking the market loop. Every outcome except `disabled` is also reported to the Telegram chat as `🤖 Auto-buy: <status>`.
 
 ### Buy flow (`AutoBuyer.buy`)
 

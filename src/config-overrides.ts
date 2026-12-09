@@ -6,6 +6,8 @@ export type FastGrowthOverrides = {
   minHolderCount?: number;
   minMarketCapUsd?: number;
   autoBuyEnabled?: boolean;
+  autoBuyFastGrowthEnabled?: boolean;
+  autoBuyCreatorEnabled?: boolean;
   autoBuyMaxPerDay?: number;
   autoBuyMaxMarketCapUsd?: number;
 };
@@ -47,6 +49,14 @@ export function applyFastGrowthOverrides(config: AppConfig, overrides: FastGrowt
     config.autoBuy.enabled = overrides.autoBuyEnabled;
   }
 
+  if (overrides.autoBuyFastGrowthEnabled !== undefined) {
+    config.autoBuy.fastGrowthEnabled = overrides.autoBuyFastGrowthEnabled;
+  }
+
+  if (overrides.autoBuyCreatorEnabled !== undefined) {
+    config.autoBuy.creatorEnabled = overrides.autoBuyCreatorEnabled;
+  }
+
   if (overrides.autoBuyMaxPerDay !== undefined) {
     config.autoBuy.maxPerDay = overrides.autoBuyMaxPerDay;
   }
@@ -69,6 +79,14 @@ function normalizeOverrides(raw: Partial<FastGrowthOverrides>): FastGrowthOverri
 
   if (typeof raw.autoBuyEnabled === "boolean") {
     overrides.autoBuyEnabled = raw.autoBuyEnabled;
+  }
+
+  if (typeof raw.autoBuyFastGrowthEnabled === "boolean") {
+    overrides.autoBuyFastGrowthEnabled = raw.autoBuyFastGrowthEnabled;
+  }
+
+  if (typeof raw.autoBuyCreatorEnabled === "boolean") {
+    overrides.autoBuyCreatorEnabled = raw.autoBuyCreatorEnabled;
   }
 
   if (isNonNegativeInteger(raw.autoBuyMaxPerDay)) {

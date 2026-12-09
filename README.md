@@ -30,6 +30,9 @@ Optional variables:
 - `POLL_INTERVAL_MS`
 - `COMMAND_POLL_INTERVAL_MS`
 - `WATCHED_TOKEN_ADDRESSES`
+- `WATCHED_CREATOR_WALLETS`
+- `SOLANA_RPC_URL`
+- `CREATOR_WATCH_STATE_PATH`
 - `RETRY_MAX_ATTEMPTS`
 - `RETRY_BASE_DELAY_MS`
 - `RETRY_MAX_DELAY_MS`
@@ -78,6 +81,7 @@ yarn smoke:telegram
 yarn smoke:gmgn-trending
 yarn smoke:userbot-login
 yarn smoke:auto-buy
+yarn smoke:creator-watch
 yarn start
 ```
 
@@ -230,11 +234,13 @@ Allowed commands:
   runtime (`min_holders`, `min_mc`, `max_buys_day`, `max_mc` and `auto_buy`)
   with inline buttons below it ("Set min holders" / "Set min MC" /
   "Set max buys/day" / "Set max MC (buy)" / "Turn auto buy ON|OFF" /
+  "Fast-growth buy ON|OFF" / "Creator buy ON|OFF" /
   "Reset buys today (n/max)"): tap one,
   then reply with the new value (`/cancel` aborts). The text paths
   `/config set min_holders <n>` / `/config set min_mc <usd>` /
   `/config set max_buys_day <n>` / `/config set max_mc <usd>` /
-  `/config auto_buy on|off` / `/config reset_buys` also work. `max_mc` accepts
+  `/config auto_buy on|off` / `/config fast_growth_buy on|off` /
+  `/config creator_buy on|off` / `/config reset_buys` also work. `max_mc` accepts
   compact amounts:
   `750k`, `750K`, `1M`, `1m`, `1.5M` or plain `500000`. Changes apply
   immediately (from the next poll) and persist in
@@ -242,7 +248,8 @@ Allowed commands:
   `0` disables the filter (`max_buys_day=0` blocks all buys, `max_mc=0` means
   no max). Values set here take precedence over `MIN_HOLDER_COUNT` /
   `MIN_MARKET_CAP_USD` / `AUTO_BUY_MAX_PER_DAY` / `AUTO_BUY_MAX_MC_USD` /
-  `AUTO_BUY_ENABLED` from `.env`.
+  `AUTO_BUY_ENABLED` / `AUTO_BUY_FAST_GROWTH_ENABLED` /
+  `AUTO_BUY_CREATOR_ENABLED` from `.env`.
 - `/analyze <token-address> [chain]`: queries GMGN for that token, computes the current score
   and explains whether it would have alerted or which filter blocked it.
 - `/track <token-address> [hours] [chain]`: stores periodic token snapshots during
@@ -274,6 +281,15 @@ Safeguards:
 
 - `AUTO_BUY_ENABLED=false` by default; toggle at runtime with
   `/config auto_buy on|off` (persisted in `data/config-overrides.json`).
+- `AUTO_BUY_FAST_GROWTH_ENABLED=true` by default: whether fast-growth
+  alerts trigger buys. Set it to `false` to buy **only** on creator wallet
+  alerts (creator alerts are not affected by this flag). Both paths share
+  the master switch and the daily counter. Toggle at runtime with
+  `/config fast_growth_buy on|off`.
+- `AUTO_BUY_CREATOR_ENABLED=true` by default: whether creator wallet
+  alerts trigger buys. Set it to `false` to keep the `🎯 Creator wallet
+  alert` messages but never buy them. Toggle at runtime with
+  `/config creator_buy on|off`.
 - `AUTO_BUY_MAX_PER_DAY=1` by default; the counter persists in
   `data/auto-buy-state.json` (UTC days), so restarts do not reset it. It can be
   reset manually for today with `/config reset_buys` or the
@@ -300,6 +316,41 @@ Setup:
 4. Set `AUTO_BUY_AMOUNT_SOL` (default `0.3`), `AUTO_BUY_BOT_USERNAME` (default
    `solana_trojanbot`) and `AUTO_BUY_MAX_PER_DAY` as needed, then enable with
    `/config auto_buy on`.
+
+## Creator wallet watch
+
+Separately from the trending scan, the bot can watch a list of Solana wallets
+(`WATCHED_CREATOR_WALLETS`, comma-separated) and alert the moment one of them
+creates a pump.fun token. Detection runs on every market poll against
+`SOLANA_RPC_URL` (a Helius/QuickNode/Alchemy endpoint; the public Solana RPC
+rate-limits too much for this). The URL usually carries an API key in the
+query string — treat it like a secret.
+
+How it works:
+
+- For each watched wallet it reads the newest signatures via
+  `getSignaturesForAddress` and inspects new transactions for a pump.fun
+  `create`/`createAndBuy` instruction signed by that wallet, extracting the
+  new token mint.
+- The **first check only baselines** each wallet (stores the latest signature
+  in `data/creator-watch-state.json`); historical creations never alert.
+  Running `yarn smoke:creator-watch` once is a good way to do this baseline
+  without starting the monitor.
+- A creation raises a `🎯 Creator wallet alert` **directly** — it skips the
+  fast-growth scoring entirely (a brand-new token has no volume yet). Alert
+  dedup uses the same persisted `alertHistory` as regular alerts, so restarts
+  do not re-alert (and therefore do not re-buy).
+- When `auto_buy` is on, the alert immediately triggers the same Trojan bot
+  buy flow as regular alerts — **without** the min/max market cap range
+  check, because a just-created token has a minimal market cap — while still
+  respecting `AUTO_BUY_ENABLED` and `AUTO_BUY_MAX_PER_DAY`. The
+  `fast_growth_buy` toggle (used to buy only on creator alerts) does not
+  affect this path; this path has its own `creator_buy` toggle
+  (`AUTO_BUY_CREATOR_ENABLED`, default on) that keeps the alerts but skips
+  the buy when off.
+- Best-effort enrichment: after detecting a creation the bot asks GMGN for
+  the token profile (symbol/market cap) for the alert text. If GMGN does not
+  know the token yet, the alert is still sent without it.
 
 ## Wallet confidence MVP
 

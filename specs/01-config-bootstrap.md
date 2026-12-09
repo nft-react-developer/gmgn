@@ -1,7 +1,7 @@
 ---
 module: config-bootstrap
 path: src/config.ts, src/config-overrides.ts, src/retry.ts, src/main.ts, src/node-shims.d.ts, src/types/runtime.d.ts
-updated: 2026-11-27
+updated: 2026-12-09
 ---
 
 # Spec 01 — Configuration, bootstrap, and retry utilities
@@ -44,6 +44,9 @@ Everything else in the system (`monitor.ts`, `gmgn-client.ts`, `telegram-notifie
 | `monitor` | `pollIntervalMs` | `30000` | positive integer |
 | `monitor` | `commandPollIntervalMs` | `5000` | positive integer |
 | `monitor` | `watchedTokenAddresses` | `[]` | CSV |
+| `creatorWatch` | `wallets` | `[]` | CSV; `WATCHED_CREATOR_WALLETS` (2026-12-09). Empty = feature disabled (see spec 08). |
+| `creatorWatch` | `rpcUrl` | `undefined` | `readOptionalHttpUrl`; `SOLANA_RPC_URL`. Full URL kept (API key in query string); never echoed. Required when `wallets` is non-empty. |
+| `creatorWatch` | `statePath` | `data/creator-watch-state.json` | trim, fallback if blank; `CREATOR_WATCH_STATE_PATH` |
 | `analytics` | `storePath` | `data/token-performance.json` | trim, fallback if blank |
 | `analytics` | `defaultTrackHours` | `6` | positive integer |
 | `analytics` | `alertHistoryTtlMs` | `604800000` (7 days) | integer 0..MAX_SAFE_INTEGER; `ALERT_HISTORY_TTL_MS`. `0` disables expiration-based reset (the repeated-alert counter never expires). Change 2026-10-05. |
@@ -70,6 +73,8 @@ Everything else in the system (`monitor.ts`, `gmgn-client.ts`, `telegram-notifie
 | `fastGrowth` | `maxBundlerRate` | `0.3` | non-negative |
 | `fastGrowth` | `maxInsiderRate` | `0.3` | non-negative |
 | `autoBuy` | `enabled` | `false` | `readBoolean`; `AUTO_BUY_ENABLED`. Overridable via `/config auto_buy` (see spec 07). Change 2026-11-27. |
+| `autoBuy` | `fastGrowthEnabled` | `true` | `readBoolean`; `AUTO_BUY_FAST_GROWTH_ENABLED` (2026-12-09). Whether fast-growth alerts buy. Overridable via `/config fast_growth_buy` (see spec 07). |
+| `autoBuy` | `creatorEnabled` | `true` | `readBoolean`; `AUTO_BUY_CREATOR_ENABLED` (2026-12-09). Whether creator wallet alerts buy. Overridable via `/config creator_buy` (see specs 07/08). |
 | `autoBuy` | `botUsername` | `solana_trojanbot` | trim, fallback if blank; `AUTO_BUY_BOT_USERNAME` |
 | `autoBuy` | `amountSol` | `0.3` | `readPositiveNumber` (> 0); `AUTO_BUY_AMOUNT_SOL` |
 | `autoBuy` | `maxPerDay` | `1` (integer ≥ 0) | range; `AUTO_BUY_MAX_PER_DAY`. `0` blocks every buy. |

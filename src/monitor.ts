@@ -3,6 +3,8 @@ import { getMissingAutoBuyKeys } from "./config.js";
 import { applyFastGrowthOverrides, ConfigOverridesStore } from "./config-overrides.js";
 import { AutoBuyer } from "./auto-buyer.js";
 import { AutoBuyStateStore } from "./auto-buy-state-store.js";
+import { CreatorWalletWatcher, type CreatorTokenCreation } from "./creator-watch.js";
+import { CreatorWatchStateStore } from "./creator-watch-state-store.js";
 import {
   FastGrowthDetector,
   type FastGrowthScan,
@@ -11,7 +13,7 @@ import {
 } from "./fast-growth-alert.js";
 import { GmgnClient, type TrendingToken } from "./gmgn-client.js";
 import { TELEGRAM_BOT_COMMANDS, TelegramCommandHandler } from "./telegram-command-handler.js";
-import { TelegramNotifier } from "./telegram-notifier.js";
+import { buildAddressCodeMessage, TelegramNotifier, type TelegramMessage } from "./telegram-notifier.js";
 import { TokenPerformanceService } from "./token-performance-service.js";
 import { TokenPerformanceStore } from "./token-performance-store.js";
 
@@ -49,6 +51,16 @@ export async function startMonitor(config: AppConfig): Promise<void> {
   const autoBuyState = new AutoBuyStateStore(config.autoBuy.statePath);
   const telegramCommandHandler = new TelegramCommandHandler(telegram, config, tokenPerformance, configOverrides, autoBuyState);
   const autoBuyer = new AutoBuyer(config.autoBuy, autoBuyState);
+  const creatorWatchRpcUrl = config.creatorWatch.rpcUrl;
+  const creatorWatcher =
+    config.creatorWatch.wallets.length > 0 && creatorWatchRpcUrl !== undefined
+      ? new CreatorWalletWatcher(
+          creatorWatchRpcUrl,
+          config.creatorWatch.wallets,
+          new CreatorWatchStateStore(config.creatorWatch.statePath),
+          config.retry,
+        )
+      : undefined;
 
   await registerTelegramCommands(telegram);
   await telegram.sendMessage(buildStartupMessage(config));
@@ -65,6 +77,10 @@ export async function startMonitor(config: AppConfig): Promise<void> {
         } catch (error) {
           console.error(formatRuntimeError(`gmgn market:${profile.chain}`, error));
         }
+      }
+
+      if (creatorWatcher !== undefined) {
+        await checkCreatorWallets(creatorWatcher, gmgn, telegram, tokenPerformance, autoBuyer, config);
       }
 
       await refreshTrackedTokens(tokenPerformance);
@@ -132,6 +148,10 @@ async function maybeAutoBuy(
   repeatCount: number | undefined,
   config: AppConfig,
 ): Promise<void> {
+  if (!config.autoBuy.fastGrowthEnabled) {
+    return;
+  }
+
   if (chain !== "sol") {
     return;
   }
@@ -174,6 +194,112 @@ async function maybeAutoBuy(
 function toFiniteNumber(value: unknown): number {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : 0;
+}
+
+async function checkCreatorWallets(
+  creatorWatcher: CreatorWalletWatcher,
+  gmgn: GmgnClient,
+  telegram: TelegramNotifier,
+  tokenPerformance: TokenPerformanceService,
+  autoBuyer: AutoBuyer,
+  config: AppConfig,
+): Promise<void> {
+  const creations = await creatorWatcher.checkAllWallets();
+
+  for (const creation of creations) {
+    try {
+      await handleCreatorCreation(creation, gmgn, telegram, tokenPerformance, autoBuyer, config);
+    } catch (error) {
+      console.error(formatRuntimeError("creator-watch", error));
+    }
+  }
+}
+
+async function handleCreatorCreation(
+  creation: CreatorTokenCreation,
+  gmgn: GmgnClient,
+  telegram: TelegramNotifier,
+  tokenPerformance: TokenPerformanceService,
+  autoBuyer: AutoBuyer,
+  config: AppConfig,
+): Promise<void> {
+  const repeatCount = await tokenPerformance.getAlertRepeatCount(creation.tokenAddress, "sol");
+
+  if (repeatCount > 0) {
+    console.info(
+      `[monitor:creator-watch] skipped address=${creation.tokenAddress} reason=already_alerted repeats=${repeatCount}`,
+    );
+    return;
+  }
+
+  const tokenProfile = await fetchCreatorTokenProfile(gmgn, creation.tokenAddress);
+
+  await telegram.sendMessage(formatCreatorAlertMessage(creation, tokenProfile));
+  await tokenPerformance.recordAlertSent(creation.tokenAddress, "sol");
+
+  if (!config.autoBuy.creatorEnabled) {
+    console.info(`[monitor:creator-watch:auto-buy] skipped address=${creation.tokenAddress} reason=creator_buy_disabled`);
+    return;
+  }
+
+  try {
+    const outcome = await autoBuyer.maybeBuy(creation.tokenAddress);
+
+    console.info(`[monitor:creator-watch:auto-buy] ${outcome.status} address=${creation.tokenAddress} detail=${outcome.detail}`);
+
+    if (outcome.status !== "disabled") {
+      await telegram.sendMessage(`🤖 Auto-buy (creator alert): ${outcome.status}\n${outcome.detail}`);
+    }
+  } catch (error) {
+    console.error(formatRuntimeError("creator-watch:auto-buy", error));
+  }
+}
+
+async function fetchCreatorTokenProfile(
+  gmgn: GmgnClient,
+  tokenAddress: string,
+): Promise<TrendingToken | undefined> {
+  try {
+    return await gmgn.getTokenProfile("sol", tokenAddress);
+  } catch (error) {
+    console.warn(`[monitor:creator-watch] token profile unavailable address=${tokenAddress} error=${formatError(error)}`);
+    return undefined;
+  }
+}
+
+function formatCreatorAlertMessage(creation: CreatorTokenCreation, tokenProfile: TrendingToken | undefined): TelegramMessage {
+  const symbol = tokenProfile?.symbol ?? "UNKNOWN";
+  const name = tokenProfile?.name ? ` (${tokenProfile.name})` : "";
+  const marketCap = tokenProfile?.market_cap !== undefined ? toFiniteNumber(tokenProfile.market_cap) : undefined;
+
+  const text = [
+    "🎯 Creator wallet alert",
+    `Wallet: ${creation.wallet}`,
+    `${symbol}${name}`,
+    `Address: ${creation.tokenAddress}`,
+    "Platform: pump.fun",
+    marketCap !== undefined ? `MCap: $${formatCompactUsd(marketCap)}` : "",
+    `GMGN: https://gmgn.ai/sol/token/${creation.tokenAddress}`,
+    `Tx: https://solscan.io/tx/${creation.signature}`,
+  ].filter((line) => line.length > 0).join("\n");
+
+  return buildAddressCodeMessage(text, [creation.wallet, creation.tokenAddress]);
+}
+
+function formatCompactUsd(value: number): string {
+  if (value >= 1_000_000) {
+    return `${trimFixed(value / 1_000_000)}M`;
+  }
+
+  if (value >= 1_000) {
+    return `${trimFixed(value / 1_000)}k`;
+  }
+
+  return trimFixed(value);
+}
+
+function trimFixed(value: number): string {
+  return value.toFixed(value >= 100 ? 0 : 1).replace(/\.0+$|(\.\d*?)0+$/, "$1");
 }
 
 async function refreshTrackedTokens(tokenPerformance: TokenPerformanceService): Promise<void> {
@@ -301,6 +427,7 @@ function buildStartupMessage(config: AppConfig): string {
     `Poll interval: ${config.monitor.pollIntervalMs}ms.`,
     `Command poll interval: ${config.monitor.commandPollIntervalMs}ms.`,
     formatWatchlistMode(config.monitor.watchedTokenAddresses),
+    formatCreatorWatchMode(config.creatorWatch),
     `Trending profiles: ${config.trending.profiles.map(formatTrendingProfile).join(" | ")}.`,
     `Fast growth: min volume $${config.fastGrowth.minVolumeUsd}, min swaps ${config.fastGrowth.minSwaps}, min holders ${config.fastGrowth.minHolderCount}, min mcap $${config.fastGrowth.minMarketCapUsd}.`,
     `Token analytics store: ${config.analytics.storePath}.`,
@@ -316,6 +443,14 @@ function formatWatchlistMode(watchedTokenAddresses: string[]): string {
   return `Watchlist: ${watchedTokenAddresses.length} token${watchedTokenAddresses.length === 1 ? "" : "s"}.`;
 }
 
+function formatCreatorWatchMode(creatorWatch: AppConfig["creatorWatch"]): string {
+  if (creatorWatch.wallets.length === 0 || creatorWatch.rpcUrl === undefined) {
+    return "Creator watch: disabled.";
+  }
+
+  return `Creator watch: ${creatorWatch.wallets.length} wallet${creatorWatch.wallets.length === 1 ? "" : "s"} via Solana RPC (pump.fun creations alert + auto buy).`;
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -326,6 +461,10 @@ function formatRuntimeError(loopName: string, error: unknown): string {
   }
 
   return `[monitor:${loopName}] Unknown runtime error`;
+}
+
+function formatError(error: unknown): string {
+  return error instanceof Error ? error.message : "unknown error";
 }
 
 function filterWatchedTokens(

@@ -1,7 +1,7 @@
 ---
 module: smoke-tests
-path: src/smoke-telegram.ts, src/smoke-gmgn-trending.ts, src/smoke-userbot-login.ts, src/smoke-auto-buy.ts
-updated: 2026-11-27
+path: src/smoke-telegram.ts, src/smoke-gmgn-trending.ts, src/smoke-userbot-login.ts, src/smoke-auto-buy.ts, src/smoke-creator-watch.ts
+updated: 2026-12-09
 ---
 
 ## Purpose
@@ -62,6 +62,13 @@ Relevant types that cross their signature (defined in other modules):
 - Requires the full auto-buy env (`TG_API_ID`, `TG_API_HASH`, `TG_USER_SESSION`) via `getMissingAutoBuyKeys`; connects with the same `StringSession` + `LogLevel.WARN` setup as `AutoBuyer`.
 - Sends the address to `AUTO_BUY_BOT_USERNAME`, polls for a reply with buttons (2s interval, `AUTO_BUY_RESPONSE_TIMEOUT_MS` timeout), prints the summary text and all detected button labels, and reports whether `findAmountButton` (imported from `auto-buyer.ts`, so the smoke tests the production matcher) finds the `<AUTO_BUY_AMOUNT_SOL> SOL` button.
 - **Does not click by default**: without `--click` it stops after reporting; with `--click` it presses the button — a REAL buy with the Trojan wallet. It bypasses the `AUTO_BUY_MAX_PER_DAY` counter on purpose (manual tool); the monitor path still enforces it.
+
+### smoke-creator-watch (2026-12-09)
+
+- Usage: `yarn smoke:creator-watch`. Requires `WATCHED_CREATOR_WALLETS` (non-empty) and `SOLANA_RPC_URL`; fails fast otherwise.
+- Instantiates `CreatorWalletWatcher` with the production config and runs a single `checkAllWallets()` pass.
+- **Read-only against the real Solana RPC**: no Telegram alerts, no buys. It prints one line per detected creation (`wallet`, `token`, `signature`, `blockTime`) or `No new token creations detected.`.
+- **It advances the baseline state**: the first run per wallet stores the newest signature in `CREATOR_WATCH_STATE_PATH` (see spec 08), so running it before starting the monitor is the intended way to baseline new wallets without alerting on history.
 
 ### Non-obvious design decisions
 

@@ -26,6 +26,8 @@ type ConfigKey = "min_holders" | "min_mc" | "max_buys_day" | "max_mc";
 
 const CONFIG_CALLBACK_PREFIX = "config:set:";
 const CONFIG_TOGGLE_CALLBACK = "config:toggle:auto_buy";
+const CONFIG_TOGGLE_FAST_GROWTH_CALLBACK = "config:toggle:auto_buy_fast_growth";
+const CONFIG_TOGGLE_CREATOR_CALLBACK = "config:toggle:auto_buy_creator";
 const CONFIG_RESET_BUYS_CALLBACK = "config:reset_buys_day";
 
 const CONFIG_KEY_LABELS: Record<ConfigKey, string> = {
@@ -171,6 +173,16 @@ export class TelegramCommandHandler {
       return;
     }
 
+    if (action === "fast_growth_buy") {
+      await this.handleAutoBuyModeCommand("fast_growth_buy", key);
+      return;
+    }
+
+    if (action === "creator_buy") {
+      await this.handleAutoBuyModeCommand("creator_buy", key);
+      return;
+    }
+
     if (action === "reset_buys") {
       await this.handleResetBuys();
       return;
@@ -178,7 +190,7 @@ export class TelegramCommandHandler {
 
     if (action !== "set" || key === undefined || rawValue === undefined) {
       await this.telegram.sendMessage(
-        "Usage: /config | /config set min_holders <n> | /config set min_mc <usd> | /config set max_buys_day <n> | /config set max_mc <usd, e.g. 750k or 1M> | /config auto_buy on|off | /config reset_buys",
+        "Usage: /config | /config set min_holders <n> | /config set min_mc <usd> | /config set max_buys_day <n> | /config set max_mc <usd, e.g. 750k or 1M> | /config auto_buy on|off | /config fast_growth_buy on|off | /config creator_buy on|off | /config reset_buys",
       );
       return;
     }
@@ -205,6 +217,41 @@ export class TelegramCommandHandler {
     }
 
     await this.applyAutoBuyEnabled(value === "on");
+  }
+
+  private async handleAutoBuyModeCommand(mode: "fast_growth_buy" | "creator_buy", value: string | undefined): Promise<void> {
+    if (value !== "on" && value !== "off") {
+      await this.telegram.sendMessage(`Usage: /config ${mode} on|off`);
+      return;
+    }
+
+    if (mode === "fast_growth_buy") {
+      await this.applyAutoBuyModeFlag("fastGrowthEnabled", "autoBuyFastGrowthEnabled", value === "on", "fast_growth_buy");
+      return;
+    }
+
+    await this.applyAutoBuyModeFlag("creatorEnabled", "autoBuyCreatorEnabled", value === "on", "creator_buy");
+  }
+
+  private async applyAutoBuyModeFlag(
+    configKey: "fastGrowthEnabled" | "creatorEnabled",
+    overrideKey: "autoBuyFastGrowthEnabled" | "autoBuyCreatorEnabled",
+    enabled: boolean,
+    label: string,
+  ): Promise<void> {
+    const overrides = await this.configOverrides.read();
+
+    this.config.autoBuy[configKey] = enabled;
+    overrides[overrideKey] = enabled;
+
+    await this.configOverrides.write(overrides);
+    await this.telegram.sendMessage(
+      [
+        `Config updated: ${label}=${enabled ? "on" : "off"} (master auto_buy is ${this.config.autoBuy.enabled ? "on" : "off"}).`,
+        `Applies from the next alert and persists in ${this.config.configOverrides.storePath}.`,
+        enabled ? "⚠️ Real buys will be executed with the Trojan wallet when this mode alerts." : "",
+      ].filter((line) => line.length > 0).join("\n"),
+    );
   }
 
   private async applyAutoBuyEnabled(enabled: boolean): Promise<void> {
@@ -242,6 +289,26 @@ export class TelegramCommandHandler {
 
     if (query.data === CONFIG_TOGGLE_CALLBACK) {
       await this.applyAutoBuyEnabled(!this.config.autoBuy.enabled);
+      return;
+    }
+
+    if (query.data === CONFIG_TOGGLE_FAST_GROWTH_CALLBACK) {
+      await this.applyAutoBuyModeFlag(
+        "fastGrowthEnabled",
+        "autoBuyFastGrowthEnabled",
+        !this.config.autoBuy.fastGrowthEnabled,
+        "fast_growth_buy",
+      );
+      return;
+    }
+
+    if (query.data === CONFIG_TOGGLE_CREATOR_CALLBACK) {
+      await this.applyAutoBuyModeFlag(
+        "creatorEnabled",
+        "autoBuyCreatorEnabled",
+        !this.config.autoBuy.creatorEnabled,
+        "creator_buy",
+      );
       return;
     }
 
@@ -391,8 +458,10 @@ function buildConfigMessage(config: AppConfig, buysToday: number): TelegramMessa
       `• Min holders: ${config.fastGrowth.minHolderCount === 0 ? "off" : config.fastGrowth.minHolderCount}`,
       `• Min market cap: ${config.fastGrowth.minMarketCapUsd === 0 ? "off" : `$${formatCompactUsd(config.fastGrowth.minMarketCapUsd)}`}`,
       `• Auto buy: ${config.autoBuy.enabled ? "on 🤖" : "off"} (${config.autoBuy.amountSol} SOL, ${buysToday}/${config.autoBuy.maxPerDay} buys today, max MC ${config.autoBuy.maxMarketCapUsd === 0 ? "off" : `$${formatCompactUsd(config.autoBuy.maxMarketCapUsd)}`}, bot @${config.autoBuy.botUsername})`,
+      `• Fast-growth buy: ${config.autoBuy.fastGrowthEnabled ? "on" : "off"}`,
+      `• Creator buy: ${config.autoBuy.creatorEnabled ? "on" : "off"}`,
       "",
-      "Tap a button to change a value, or use /config set min_holders <n> | /config set min_mc <usd> | /config set max_buys_day <n> | /config set max_mc <usd, e.g. 750k or 1M> | /config auto_buy on|off | /config reset_buys",
+      "Tap a button to change a value, or use /config set min_holders <n> | /config set min_mc <usd> | /config set max_buys_day <n> | /config set max_mc <usd, e.g. 750k or 1M> | /config auto_buy on|off | /config fast_growth_buy on|off | /config creator_buy on|off | /config reset_buys",
     ].join("\n"),
     reply_markup: {
       inline_keyboard: [
@@ -406,6 +475,10 @@ function buildConfigMessage(config: AppConfig, buysToday: number): TelegramMessa
         ],
         [
           { text: config.autoBuy.enabled ? "Turn auto buy OFF" : "Turn auto buy ON", callback_data: CONFIG_TOGGLE_CALLBACK },
+        ],
+        [
+          { text: config.autoBuy.fastGrowthEnabled ? "Fast-growth buy OFF" : "Fast-growth buy ON", callback_data: CONFIG_TOGGLE_FAST_GROWTH_CALLBACK },
+          { text: config.autoBuy.creatorEnabled ? "Creator buy OFF" : "Creator buy ON", callback_data: CONFIG_TOGGLE_CREATOR_CALLBACK },
         ],
         [
           { text: `Reset buys today (${buysToday}/${config.autoBuy.maxPerDay})`, callback_data: CONFIG_RESET_BUYS_CALLBACK },

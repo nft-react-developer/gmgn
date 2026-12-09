@@ -14,6 +14,8 @@ export type TrendingProfile = {
 
 export type AutoBuyConfig = {
   enabled: boolean;
+  fastGrowthEnabled: boolean;
+  creatorEnabled: boolean;
   botUsername: string;
   amountSol: number;
   maxPerDay: number;
@@ -41,6 +43,11 @@ export type AppConfig = {
     pollIntervalMs: number;
     commandPollIntervalMs: number;
     watchedTokenAddresses: string[];
+  };
+  creatorWatch: {
+    wallets: string[];
+    rpcUrl: string | undefined;
+    statePath: string;
   };
   analytics: {
     storePath: string;
@@ -103,6 +110,13 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     throw new Error("Expected at least one trending profile");
   }
 
+  const creatorWatchWallets = readCsv(env.WATCHED_CREATOR_WALLETS);
+  const creatorWatchRpcUrl = readOptionalHttpUrl(env.SOLANA_RPC_URL);
+
+  if (creatorWatchWallets.length > 0 && creatorWatchRpcUrl === undefined) {
+    throw new Error("WATCHED_CREATOR_WALLETS is set but SOLANA_RPC_URL is missing");
+  }
+
   return {
     gmgn: {
       apiKey: env.GMGN_API_KEY as string,
@@ -119,6 +133,11 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       pollIntervalMs: readPositiveInteger(env.POLL_INTERVAL_MS, 30_000),
       commandPollIntervalMs: readPositiveInteger(env.COMMAND_POLL_INTERVAL_MS, 5_000),
       watchedTokenAddresses: readCsv(env.WATCHED_TOKEN_ADDRESSES),
+    },
+    creatorWatch: {
+      wallets: creatorWatchWallets,
+      rpcUrl: creatorWatchRpcUrl,
+      statePath: env.CREATOR_WATCH_STATE_PATH?.trim() || "data/creator-watch-state.json",
     },
     analytics: {
       storePath: env.TOKEN_ANALYTICS_STORE_PATH?.trim() || "data/token-performance.json",
@@ -139,6 +158,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     },
     autoBuy: {
       enabled: readBoolean(env.AUTO_BUY_ENABLED, false),
+      fastGrowthEnabled: readBoolean(env.AUTO_BUY_FAST_GROWTH_ENABLED, true),
+      creatorEnabled: readBoolean(env.AUTO_BUY_CREATOR_ENABLED, true),
       botUsername: env.AUTO_BUY_BOT_USERNAME?.trim() || "solana_trojanbot",
       amountSol: readPositiveNumber(env.AUTO_BUY_AMOUNT_SOL, 0.3),
       maxPerDay: readIntegerInRange(env.AUTO_BUY_MAX_PER_DAY, 1, 0, Number.MAX_SAFE_INTEGER),
@@ -379,6 +400,31 @@ function readOptionalPositiveInteger(value: string | undefined, key: string): nu
 function readOptionalSecret(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
   return trimmed === undefined || trimmed.length === 0 ? undefined : trimmed;
+}
+
+// Unlike readUrl, this keeps the full URL including the query string: RPC
+// providers (e.g. Helius) carry the API key as a query parameter. Errors
+// never echo the value because it is effectively a credential.
+function readOptionalHttpUrl(value: string | undefined): string | undefined {
+  const trimmed = readOptionalSecret(value);
+
+  if (trimmed === undefined) {
+    return undefined;
+  }
+
+  let url: URL;
+
+  try {
+    url = new URL(trimmed);
+  } catch {
+    throw new Error("Expected SOLANA_RPC_URL to be a valid http(s) URL");
+  }
+
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw new Error("Expected SOLANA_RPC_URL to be a valid http(s) URL");
+  }
+
+  return trimmed;
 }
 
 export function getMissingAutoBuyKeys(config: AutoBuyConfig): string[] {

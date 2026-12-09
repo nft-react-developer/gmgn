@@ -13,7 +13,8 @@ This project is a small TypeScript service that polls GMGN trending tokens, filt
    - optionally narrows results to watched addresses;
    - evaluates fast-growth signals;
    - sends Telegram alerts;
-   - on first-time `sol` alerts, optionally auto-buys through the Trojan bot when `auto_buy` is enabled.
+   - on first-time `sol` alerts, optionally auto-buys through the Trojan bot when `auto_buy` is enabled (gated by `AUTO_BUY_FAST_GROWTH_ENABLED`, default on);
+   - checks watched creator wallets for new pump.fun token creations (when configured) and alerts + auto-buys them directly, without fast-growth scoring.
 
 ## Components
 
@@ -27,6 +28,8 @@ This project is a small TypeScript service that polls GMGN trending tokens, filt
 | `src/telegram-command-handler.ts` | Handles `/status`, `/config`, `/analyze`, `/track`, `/missed`, `/label`, `/review`, and `/help`, restricted to `TELEGRAM_CHAT_ID`. |
 | `src/auto-buyer.ts` | Userbot (teleproto/MTProto, personal account) that sends the alerted CA to the Trojan bot and clicks the configured `<amount> SOL` inline button. Serialized interactions, daily limit, never throws. Disabled by default; toggle with `/config auto_buy on\|off`. |
 | `src/auto-buy-state-store.ts` | Persists the UTC daily buy counter in `data/auto-buy-state.json` so restarts do not reset the `AUTO_BUY_MAX_PER_DAY` safety limit. |
+| `src/creator-watch.ts` | Watches `WATCHED_CREATOR_WALLETS` on Solana via `SOLANA_RPC_URL`: reads new signatures per wallet, detects pump.fun `create`/`createAndBuy` instructions signed by the wallet, and reports the created mint. Never throws per wallet; caps work per poll. |
+| `src/creator-watch-state-store.ts` | Persists the last seen signature per watched wallet in `data/creator-watch-state.json` so the first check after startup baselines instead of alerting on history. |
 | `src/token-performance-service.ts` | Runs manual token analysis, tracking, missed-opportunity capture, labels, and review summaries. |
 | `src/token-performance-store.ts` | Persists runtime analytics to a local JSON file with serialized writes. |
 | `src/retry.ts` | Provides shared retry/backoff behavior for transient HTTP and network failures. |
@@ -39,6 +42,7 @@ This project is a small TypeScript service that polls GMGN trending tokens, filt
 | GMGN market source | Inbound | Default: local `./node_modules/.bin/gmgn-cli market trending --raw`. Optional diagnostic fallback: `GET /v1/market/rank`. Launchpad and risk filters run locally for observability. |
 | GMGN token details | Inbound | `GET /v1/token/info` and `GET /v1/token/security` feed `/analyze`, `/track`, `/missed`, and tracked-token refreshes. |
 | GMGN top holders | Inbound | The bot calls `GET /v1/market/token_top_holders` with `limit=100` only after a token passes the local fast-growth scan. Use it as alert enrichment; do not call it for every trending candidate. |
+| Solana RPC | Inbound | Creator wallet watch: `getSignaturesForAddress` + `getParsedTransaction` against `SOLANA_RPC_URL` to detect pump.fun creations by watched wallets. The URL carries the provider API key and is never logged. |
 | Telegram Bot API | Outbound | Sends startup, status, and fast-growth alert messages. |
 | Telegram MTProto (userbot) | Outbound/inbound | When `auto_buy` is on: sends the alerted CA to the Trojan bot from the operator's personal account and clicks the buy button (`teleproto`). Uses `TG_API_ID`/`TG_API_HASH`/`TG_USER_SESSION`. |
 | Telegram Bot API | Inbound | Polls bot commands and ignores all chats except the configured chat ID. |
@@ -50,7 +54,7 @@ This project is a small TypeScript service that polls GMGN trending tokens, filt
 Telegram commands and GMGN market checks run in separate loops:
 
 - `COMMAND_POLL_INTERVAL_MS` controls Telegram command responsiveness.
-- `POLL_INTERVAL_MS` controls GMGN market polling.
+- `POLL_INTERVAL_MS` controls GMGN market polling and the creator wallet check (one pass over `WATCHED_CREATOR_WALLETS` per tick).
 
 GMGN and Telegram HTTP calls use retry with exponential backoff and jitter for transient failures:
 

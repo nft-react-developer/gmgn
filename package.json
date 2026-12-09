@@ -12,7 +12,8 @@
     "smoke:gmgn-trending": "node --env-file=.env dist/smoke-gmgn-trending.js",
     "smoke:telegram": "node --env-file=.env dist/smoke-telegram.js",
     "smoke:userbot-login": "node --env-file=.env dist/smoke-userbot-login.js",
-    "smoke:auto-buy": "node --env-file=.env dist/smoke-auto-buy.js"
+    "smoke:auto-buy": "node --env-file=.env dist/smoke-auto-buy.js",
+    "smoke:creator-watch": "node --env-file=.env dist/smoke-creator-watch.js"
   },
   "dependencies": {
     "gmgn-cli": "1.5.2",

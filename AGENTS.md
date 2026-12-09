@@ -18,11 +18,12 @@ yarn smoke:telegram        # requires prior build; sends a real message to the c
 yarn smoke:gmgn-trending   # requires prior build
 yarn smoke:userbot-login   # interactive MTProto login; prints TG_USER_SESSION
 yarn smoke:auto-buy        # sends a real CA to the Trojan bot; --click does a REAL buy
+yarn smoke:creator-watch   # requires prior build; reads Solana RPC only, no alerts/buys
 ```
 
 ## Project rules
 
-- Secrets live in `.env` and are **never** printed or committed. Config errors include raw env values — do not add sensitive variables without reviewing that handling. `TG_USER_SESSION` is a full-access credential to the operator's Telegram account: it is read with a trim-only helper so no validator can echo it; keep it that way.
+- Secrets live in `.env` and are **never** printed or committed. Config errors include raw env values — do not add sensitive variables without reviewing that handling. `TG_USER_SESSION` is a full-access credential to the operator's Telegram account: it is read with a trim-only helper so no validator can echo it; keep it that way. `SOLANA_RPC_URL` carries the provider API key in its query string: it is read with `readOptionalHttpUrl`, which validates without echoing the value and keeps the full URL (do NOT route it through `readUrl`, which strips the query string).
 - Do not call real APIs (GMGN/Telegram) unless the user explicitly asks; use static analysis. This includes the userbot (`teleproto`): never connect, send, or click from tests/analysis.
 - `data/` holds runtime data ignored by git; do not commit its contents.
 - Smokes target `dist/`: always `yarn build` before running them.
@@ -31,10 +32,11 @@ yarn smoke:auto-buy        # sends a real CA to the Trojan bot; --click does a R
 
 ## Known state (do not "fix" without confirmation)
 
-- Runtime state is 100% in-memory: restarting loses snapshots and cooldowns (double alert possible). Exceptions: `/config` overrides (`min_holders`, `min_mc`, `auto_buy`) persist in `data/config-overrides.json` and are applied over env config at startup, and the auto-buy daily counter persists in `data/auto-buy-state.json` (UTC days) so restarts cannot reset the buy limit. The counter can still be reset manually from Telegram (`/config reset_buys` or the "Reset buys today" button) — that is an intentional operator action, not a bug.
+- Runtime state is 100% in-memory: restarting loses snapshots and cooldowns (double alert possible). Exceptions: `/config` overrides (`min_holders`, `min_mc`, `auto_buy`, `fast_growth_buy`, `creator_buy`, `max_buys_day`, `max_mc`) persist in `data/config-overrides.json` and are applied over env config at startup, and the auto-buy daily counter persists in `data/auto-buy-state.json` (UTC days) so restarts cannot reset the buy limit. The counter can still be reset manually from Telegram (`/config reset_buys` or the "Reset buys today" button) — that is an intentional operator action, not a bug.
 - Retry covers HTTP 408/429/5xx and any `TypeError`, which includes code bugs.
 - Risk fields absent from the GMGN response do not block a token (`isAboveIfPresent` filters).
 - Holder enrichment is best-effort: if it fails, the alert is still sent with a note.
 - Repeat-alert history is persisted in the analytics store (`alertHistory`) with TTL (`ALERT_HISTORY_TTL_MS`, default 7 days).
-- Auto buy triggers only on first-time `sol` alerts (never on `(+N)` repeats), matches Trojan buttons by normalized text (`0.3 SOL`), and polls for bot replies instead of using event handlers.
+- Auto buy triggers only on first-time `sol` alerts (never on `(+N)` repeats), matches Trojan buttons by normalized text (`0.3 SOL`), and polls for bot replies instead of using event handlers. Fast-growth auto buy is additionally gated by `AUTO_BUY_FAST_GROWTH_ENABLED` (default on; operator runs it off to buy only on creator wallet alerts) and creator alerts by `AUTO_BUY_CREATOR_ENABLED` (default on) — both runtime-toggleable via `/config fast_growth_buy on|off` and `/config creator_buy on|off`, independent of the master `auto_buy`. Both paths share the `AUTO_BUY_MAX_PER_DAY` counter.
+- Creator wallet watch: the first check per wallet only baselines (stores the newest signature in `data/creator-watch-state.json`), so historical creations never alert. Creator alerts bypass fast-growth scoring entirely, and their auto-buy intentionally skips the min/max market cap range check (a new token has minimal mcap) while still honoring `AUTO_BUY_ENABLED` and `AUTO_BUY_MAX_PER_DAY`. Repeat protection relies on the persisted `alertHistory`, not on the signature state.
 - The backlog in `ARCHITECTURE.md` (tests, persistence, structured logging) is intentional, not ignored debt.
