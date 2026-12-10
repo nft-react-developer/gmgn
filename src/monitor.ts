@@ -51,9 +51,12 @@ export async function startMonitor(config: AppConfig): Promise<void> {
   const autoBuyState = new AutoBuyStateStore(config.autoBuy.statePath);
   const telegramCommandHandler = new TelegramCommandHandler(telegram, config, tokenPerformance, configOverrides, autoBuyState);
   const autoBuyer = new AutoBuyer(config.autoBuy, autoBuyState);
+  // The watcher is built whenever an RPC URL exists, even with zero wallets:
+  // wallets added at runtime via /config are pushed into this same array and
+  // picked up from the next poll.
   const creatorWatchRpcUrl = config.creatorWatch.rpcUrl;
   const creatorWatcher =
-    config.creatorWatch.wallets.length > 0 && creatorWatchRpcUrl !== undefined
+    creatorWatchRpcUrl !== undefined
       ? new CreatorWalletWatcher(
           creatorWatchRpcUrl,
           config.creatorWatch.wallets,
@@ -444,8 +447,12 @@ function formatWatchlistMode(watchedTokenAddresses: string[]): string {
 }
 
 function formatCreatorWatchMode(creatorWatch: AppConfig["creatorWatch"]): string {
-  if (creatorWatch.wallets.length === 0 || creatorWatch.rpcUrl === undefined) {
-    return "Creator watch: disabled.";
+  if (creatorWatch.rpcUrl === undefined) {
+    return "Creator watch: disabled (no SOLANA_RPC_URL).";
+  }
+
+  if (creatorWatch.wallets.length === 0) {
+    return "Creator watch: enabled via Solana RPC; no wallets yet (add one with /config).";
   }
 
   return `Creator watch: ${creatorWatch.wallets.length} wallet${creatorWatch.wallets.length === 1 ? "" : "s"} via Solana RPC (pump.fun creations alert + auto buy).`;

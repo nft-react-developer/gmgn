@@ -36,7 +36,11 @@ GMGN's OpenAPI has no wallet-activity endpoint, so detection is done on-chain: e
 | `SOLANA_RPC_URL` | — | Required when wallets are configured; validated with `readOptionalHttpUrl` (http/https, **full URL kept** — the provider API key lives in the query string, and `readUrl` would strip it). Never echoed in errors and never logged. |
 | `CREATOR_WATCH_STATE_PATH` | `data/creator-watch-state.json` | Per-wallet last-seen-signature state. |
 
-Validation: if wallets are set but `SOLANA_RPC_URL` is missing, `loadConfig` throws (key names only, no values). The watcher is only constructed in `startMonitor` when wallets and RPC URL are both present; the startup message reports `Creator watch: N wallet(s) via Solana RPC ...` or `disabled`.
+Validation: if wallets are set but `SOLANA_RPC_URL` is missing, `loadConfig` throws (key names only, no values). The watcher is constructed in `startMonitor` whenever `SOLANA_RPC_URL` is defined — **even with zero wallets** (2026-12-10) — so wallets added at runtime via `/config` are picked up without a restart: the watcher holds the same `config.creatorWatch.wallets` array reference and re-reads it every poll. The startup message reports the wallet count or "no wallets yet (add one with /config)".
+
+### Runtime wallet management (2026-12-10)
+
+The "Watched wallets" button in `/config` lists the watched wallets truncated (`first4...last4`) and accepts a new address as the next chat message (validated with `isSolanaWalletAddress`, deduped). The add is applied in place (live from the next poll) and persisted as `creatorWallets` in `data/config-overrides.json`, appended over the env list at startup. A newly added wallet behaves like any first-seen wallet: the next check **baselines** it, so it never alerts on historical creations. There is no remove flow yet.
 
 ## Internal behavior
 

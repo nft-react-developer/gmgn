@@ -11,7 +11,14 @@ export type FastGrowthOverrides = {
   autoBuyAmountSol?: number;
   autoBuyMaxPerDay?: number;
   autoBuyMaxMarketCapUsd?: number;
+  creatorWallets?: string[];
 };
+
+const SOLANA_WALLET_PATTERN = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+
+export function isSolanaWalletAddress(value: string): boolean {
+  return SOLANA_WALLET_PATTERN.test(value.trim());
+}
 
 export class ConfigOverridesStore {
   constructor(private readonly path: string) {}
@@ -69,6 +76,14 @@ export function applyFastGrowthOverrides(config: AppConfig, overrides: FastGrowt
   if (overrides.autoBuyMaxMarketCapUsd !== undefined) {
     config.autoBuy.maxMarketCapUsd = overrides.autoBuyMaxMarketCapUsd;
   }
+
+  if (overrides.creatorWallets !== undefined) {
+    for (const wallet of overrides.creatorWallets) {
+      if (!config.creatorWatch.wallets.includes(wallet)) {
+        config.creatorWatch.wallets.push(wallet);
+      }
+    }
+  }
 }
 
 function normalizeOverrides(raw: Partial<FastGrowthOverrides>): FastGrowthOverrides {
@@ -96,6 +111,16 @@ function normalizeOverrides(raw: Partial<FastGrowthOverrides>): FastGrowthOverri
 
   if (isPositiveNumber(raw.autoBuyAmountSol)) {
     overrides.autoBuyAmountSol = raw.autoBuyAmountSol;
+  }
+
+  if (Array.isArray(raw.creatorWallets)) {
+    const wallets = raw.creatorWallets.filter(
+      (wallet): wallet is string => typeof wallet === "string" && isSolanaWalletAddress(wallet),
+    );
+
+    if (wallets.length > 0) {
+      overrides.creatorWallets = wallets;
+    }
   }
 
   if (isNonNegativeInteger(raw.autoBuyMaxPerDay)) {

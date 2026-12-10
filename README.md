@@ -237,8 +237,10 @@ Allowed commands:
   "Set max buys/day" / "Set max MC (buy)" / "Set buy amount" /
   "Turn auto buy ON|OFF" /
   "Fast-growth buy ON|OFF" / "Creator buy ON|OFF" /
-  "Reset buys today (n/max)"): tap one,
-  then reply with the new value (`/cancel` aborts). The text paths
+  "Watched wallets (n)" / "Reset buys today (n/max)"): tap one,
+  then reply with the new value (`/cancel` aborts; the "Watched wallets" flow
+  instead asks for a Solana wallet address and adds it to the watched creator
+  wallets, live and persisted). The text paths
   `/config set min_holders <n>` / `/config set min_mc <usd>` /
   `/config set amount_sol <sol, e.g. 0.5>` / `/config set max_buys_day <n>` /
   `/config set max_mc <usd>` /
@@ -336,6 +338,12 @@ How it works:
   `getSignaturesForAddress` and inspects new transactions for a pump.fun
   `create`/`createAndBuy` instruction signed by that wallet, extracting the
   new token mint.
+- The watch list is manageable from Telegram: the **"Watched wallets"**
+  button in `/config` shows the current wallets (truncated) and accepts a new
+  address as your next message. Adds apply live (from the next poll), are
+  validated as base58 addresses, deduplicated, and persist in
+  `data/config-overrides.json` across restarts. `WATCHED_CREATOR_WALLETS` in
+  `.env` remains the base list.
 - The **first check only baselines** each wallet (stores the latest signature
   in `data/creator-watch-state.json`); historical creations never alert.
   Running `yarn smoke:creator-watch` once is a good way to do this baseline

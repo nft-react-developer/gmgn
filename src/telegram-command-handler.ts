@@ -1,5 +1,5 @@
 import { isTrendingChain, type AppConfig, type TrendingChain } from "./config.js";
-import { ConfigOverridesStore } from "./config-overrides.js";
+import { ConfigOverridesStore, isSolanaWalletAddress } from "./config-overrides.js";
 import { AutoBuyStateStore } from "./auto-buy-state-store.js";
 import type { TelegramBotCommand, TelegramMessage, TelegramUpdate } from "./telegram-notifier.js";
 import { TelegramNotifier, buildAddressCodeMessage } from "./telegram-notifier.js";
@@ -28,6 +28,7 @@ const CONFIG_CALLBACK_PREFIX = "config:set:";
 const CONFIG_TOGGLE_CALLBACK = "config:toggle:auto_buy";
 const CONFIG_TOGGLE_FAST_GROWTH_CALLBACK = "config:toggle:auto_buy_fast_growth";
 const CONFIG_TOGGLE_CREATOR_CALLBACK = "config:toggle:auto_buy_creator";
+const CONFIG_CREATOR_WALLETS_CALLBACK = "config:creator_wallets";
 const CONFIG_RESET_BUYS_CALLBACK = "config:reset_buys_day";
 
 const CONFIG_KEY_LABELS: Record<ConfigKey, string> = {
@@ -41,6 +42,7 @@ const CONFIG_KEY_LABELS: Record<ConfigKey, string> = {
 export class TelegramCommandHandler {
   private nextUpdateId: number | undefined;
   private pendingConfigKey: ConfigKey | undefined;
+  private pendingWalletAdd = false;
 
   constructor(
     private readonly telegram: TelegramNotifier,
@@ -122,8 +124,9 @@ export class TelegramCommandHandler {
     }
 
     if (command === "/cancel") {
-      if (this.pendingConfigKey !== undefined) {
+      if (this.pendingConfigKey !== undefined || this.pendingWalletAdd) {
         this.pendingConfigKey = undefined;
+        this.pendingWalletAdd = false;
         await this.telegram.sendMessage("Config input cancelled.");
       }
 
@@ -279,6 +282,60 @@ export class TelegramCommandHandler {
     );
   }
 
+  private async handleCreatorWalletsCommand(): Promise<void> {
+    this.pendingConfigKey = undefined;
+    this.pendingWalletAdd = true;
+
+    const lines = this.config.creatorWatch.wallets.map(
+      (wallet, index) => `${index + 1}. ${shortAddress(wallet)}`,
+    );
+
+    await this.telegram.sendMessage(
+      [
+        "📝 Watched creator wallets:",
+        ...(lines.length > 0 ? lines : ["(none yet)"]),
+        "",
+        this.config.creatorWatch.rpcUrl === undefined
+          ? "⚠️ SOLANA_RPC_URL is not configured: wallets added here will be saved but not checked until you set it in .env and restart."
+          : "Send a Solana wallet address to add it, or /cancel. New wallets only alert on creations after being added.",
+      ].join("\n"),
+    );
+  }
+
+  private async handleWalletAddressInput(text: string): Promise<void> {
+    const wallet = text.trim();
+
+    if (!isSolanaWalletAddress(wallet)) {
+      await this.telegram.sendMessage(
+        `Invalid Solana address: ${wallet}. Expected 32-44 base58 characters (no 0, O, I or l). Try again or /cancel.`,
+      );
+      return;
+    }
+
+    if (this.config.creatorWatch.wallets.includes(wallet)) {
+      this.pendingWalletAdd = false;
+      await this.telegram.sendMessage(`Wallet ${shortAddress(wallet)} is already watched.`);
+      return;
+    }
+
+    const overrides = await this.configOverrides.read();
+
+    this.config.creatorWatch.wallets.push(wallet);
+    overrides.creatorWallets = [...(overrides.creatorWallets ?? []), wallet];
+
+    await this.configOverrides.write(overrides);
+    this.pendingWalletAdd = false;
+
+    await this.telegram.sendMessage(
+      [
+        `✅ Added wallet ${shortAddress(wallet)}. It is checked from the next poll and persists in ${this.config.configOverrides.storePath}.`,
+        "",
+        `Watched creator wallets (${this.config.creatorWatch.wallets.length}):`,
+        ...this.config.creatorWatch.wallets.map((entry, index) => `${index + 1}. ${shortAddress(entry)}`),
+      ].join("\n"),
+    );
+  }
+
   private async handleCallbackQuery(query: NonNullable<TelegramUpdate["callback_query"]>): Promise<void> {
     const chatId = query.message?.chat.id;
 
@@ -313,6 +370,11 @@ export class TelegramCommandHandler {
       return;
     }
 
+    if (query.data === CONFIG_CREATOR_WALLETS_CALLBACK) {
+      await this.handleCreatorWalletsCommand();
+      return;
+    }
+
     if (query.data === CONFIG_RESET_BUYS_CALLBACK) {
       await this.handleResetBuys();
       return;
@@ -329,10 +391,16 @@ export class TelegramCommandHandler {
     }
 
     this.pendingConfigKey = key;
+    this.pendingWalletAdd = false;
     await this.telegram.sendMessage(`Send the new ${CONFIG_KEY_LABELS[key]} value (${configValueHint(key)}), or /cancel.`);
   }
 
   private async handlePendingConfigInput(text: string): Promise<void> {
+    if (this.pendingWalletAdd) {
+      await this.handleWalletAddressInput(text);
+      return;
+    }
+
     if (this.pendingConfigKey === undefined) {
       return;
     }
@@ -464,6 +532,7 @@ function buildConfigMessage(config: AppConfig, buysToday: number): TelegramMessa
       `• Auto buy: ${config.autoBuy.enabled ? "on 🤖" : "off"} (${config.autoBuy.amountSol} SOL, ${buysToday}/${config.autoBuy.maxPerDay} buys today, max MC ${config.autoBuy.maxMarketCapUsd === 0 ? "off" : `$${formatCompactUsd(config.autoBuy.maxMarketCapUsd)}`}, bot @${config.autoBuy.botUsername})`,
       `• Fast-growth buy: ${config.autoBuy.fastGrowthEnabled ? "on" : "off"}`,
       `• Creator buy: ${config.autoBuy.creatorEnabled ? "on" : "off"}`,
+      `• Creator wallets: ${config.creatorWatch.wallets.length}`,
       "",
       "Tap a button to change a value, or use /config set min_holders <n> | /config set min_mc <usd> | /config set amount_sol <sol, e.g. 0.5> | /config set max_buys_day <n> | /config set max_mc <usd, e.g. 750k or 1M> | /config auto_buy on|off | /config fast_growth_buy on|off | /config creator_buy on|off | /config reset_buys",
     ].join("\n"),
@@ -484,6 +553,9 @@ function buildConfigMessage(config: AppConfig, buysToday: number): TelegramMessa
         [
           { text: config.autoBuy.fastGrowthEnabled ? "Fast-growth buy OFF" : "Fast-growth buy ON", callback_data: CONFIG_TOGGLE_FAST_GROWTH_CALLBACK },
           { text: config.autoBuy.creatorEnabled ? "Creator buy OFF" : "Creator buy ON", callback_data: CONFIG_TOGGLE_CREATOR_CALLBACK },
+        ],
+        [
+          { text: `Watched wallets (${config.creatorWatch.wallets.length})`, callback_data: CONFIG_CREATOR_WALLETS_CALLBACK },
         ],
         [
           { text: `Reset buys today (${buysToday}/${config.autoBuy.maxPerDay})`, callback_data: CONFIG_RESET_BUYS_CALLBACK },
