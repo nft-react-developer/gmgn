@@ -68,7 +68,7 @@ Relevant types that cross their signature (defined in other modules):
 - Usage: `yarn smoke:creator-watch`. Requires `WATCHED_CREATOR_WALLETS` (non-empty) and `SOLANA_RPC_URL`; fails fast otherwise.
 - Instantiates `CreatorWalletWatcher` with the production config and runs a single `checkAllWallets()` pass.
 - **Read-only against the real Solana RPC**: no Telegram alerts, no buys. It prints one line per detected creation (`wallet`, `token`, `signature`, `blockTime`) or `No new token creations detected.`.
-- **It advances the baseline state**: the first run per wallet stores the newest signature in `CREATOR_WATCH_STATE_PATH` (see spec 08), so running it before starting the monitor is the intended way to baseline new wallets without alerting on history.
+- **It writes the diagnostic state**: the newest seen signature per wallet is stored in `CREATOR_WATCH_STATE_PATH` (see spec 08). Detection itself is window-based (no baseline), so running the smoke right after a real launch prints that launch.
 
 ### Non-obvious design decisions
 

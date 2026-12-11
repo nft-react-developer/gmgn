@@ -29,6 +29,7 @@ const CONFIG_TOGGLE_CALLBACK = "config:toggle:auto_buy";
 const CONFIG_TOGGLE_FAST_GROWTH_CALLBACK = "config:toggle:auto_buy_fast_growth";
 const CONFIG_TOGGLE_CREATOR_CALLBACK = "config:toggle:auto_buy_creator";
 const CONFIG_CREATOR_WALLETS_CALLBACK = "config:creator_wallets";
+const CONFIG_CREATOR_WALLETS_REMOVE_CALLBACK = "config:creator_wallets_remove";
 const CONFIG_RESET_BUYS_CALLBACK = "config:reset_buys_day";
 
 const CONFIG_KEY_LABELS: Record<ConfigKey, string> = {
@@ -43,6 +44,7 @@ export class TelegramCommandHandler {
   private nextUpdateId: number | undefined;
   private pendingConfigKey: ConfigKey | undefined;
   private pendingWalletAdd = false;
+  private pendingWalletRemove = false;
 
   constructor(
     private readonly telegram: TelegramNotifier,
@@ -124,9 +126,10 @@ export class TelegramCommandHandler {
     }
 
     if (command === "/cancel") {
-      if (this.pendingConfigKey !== undefined || this.pendingWalletAdd) {
+      if (this.pendingConfigKey !== undefined || this.pendingWalletAdd || this.pendingWalletRemove) {
         this.pendingConfigKey = undefined;
         this.pendingWalletAdd = false;
+        this.pendingWalletRemove = false;
         await this.telegram.sendMessage("Config input cancelled.");
       }
 
@@ -285,6 +288,7 @@ export class TelegramCommandHandler {
   private async handleCreatorWalletsCommand(): Promise<void> {
     this.pendingConfigKey = undefined;
     this.pendingWalletAdd = true;
+    this.pendingWalletRemove = false;
 
     const lines = this.config.creatorWatch.wallets.map(
       (wallet, index) => `${index + 1}. ${shortAddress(wallet)}`,
@@ -314,6 +318,7 @@ export class TelegramCommandHandler {
 
     if (this.config.creatorWatch.wallets.includes(wallet)) {
       this.pendingWalletAdd = false;
+      this.pendingWalletRemove = false;
       await this.telegram.sendMessage(`Wallet ${shortAddress(wallet)} is already watched.`);
       return;
     }
@@ -322,6 +327,7 @@ export class TelegramCommandHandler {
 
     this.config.creatorWatch.wallets.push(wallet);
     overrides.creatorWallets = [...(overrides.creatorWallets ?? []), wallet];
+    overrides.removedCreatorWallets = (overrides.removedCreatorWallets ?? []).filter((entry) => entry !== wallet);
 
     await this.configOverrides.write(overrides);
     this.pendingWalletAdd = false;
@@ -332,6 +338,67 @@ export class TelegramCommandHandler {
         "",
         `Watched creator wallets (${this.config.creatorWatch.wallets.length}):`,
         ...this.config.creatorWatch.wallets.map((entry, index) => `${index + 1}. ${shortAddress(entry)}`),
+      ].join("\n"),
+    );
+  }
+
+  private async handleRemoveWalletCommand(): Promise<void> {
+    this.pendingConfigKey = undefined;
+    this.pendingWalletAdd = false;
+
+    if (this.config.creatorWatch.wallets.length === 0) {
+      this.pendingWalletRemove = false;
+      await this.telegram.sendMessage("No watched creator wallets to remove.");
+      return;
+    }
+
+    this.pendingWalletRemove = true;
+
+    await this.telegram.sendMessage(
+      [
+        "🗑 Watched creator wallets:",
+        ...this.config.creatorWatch.wallets.map((wallet, index) => `${index + 1}. ${shortAddress(wallet)}`),
+        "",
+        `Send the number (1-${this.config.creatorWatch.wallets.length}) of the wallet to remove, or /cancel.`,
+      ].join("\n"),
+    );
+  }
+
+  private async handleWalletRemoveInput(text: string): Promise<void> {
+    const position = Number(text.trim());
+    const wallets = this.config.creatorWatch.wallets;
+
+    if (!Number.isInteger(position) || position < 1 || position > wallets.length) {
+      await this.telegram.sendMessage(`Invalid number: ${text.trim()}. Send a number between 1 and ${wallets.length}, or /cancel.`);
+      return;
+    }
+
+    const removed = wallets[position - 1];
+
+    if (removed === undefined) {
+      await this.telegram.sendMessage(`Invalid number: ${text.trim()}. Send a number between 1 and ${wallets.length}, or /cancel.`);
+      return;
+    }
+
+    wallets.splice(position - 1, 1);
+
+    const overrides = await this.configOverrides.read();
+
+    overrides.creatorWallets = (overrides.creatorWallets ?? []).filter((entry) => entry !== removed);
+    // Deny-list so the wallet does not come back from WATCHED_CREATOR_WALLETS on restart.
+    overrides.removedCreatorWallets = [...new Set([...(overrides.removedCreatorWallets ?? []), removed])];
+
+    await this.configOverrides.write(overrides);
+    this.pendingWalletRemove = false;
+
+    await this.telegram.sendMessage(
+      [
+        `✅ Removed wallet ${shortAddress(removed)}. It stops being checked from the next poll and stays removed across restarts.`,
+        "",
+        `Watched creator wallets (${wallets.length}):`,
+        ...(wallets.length > 0
+          ? wallets.map((entry, index) => `${index + 1}. ${shortAddress(entry)}`)
+          : ["(none)"]),
       ].join("\n"),
     );
   }
@@ -375,6 +442,11 @@ export class TelegramCommandHandler {
       return;
     }
 
+    if (query.data === CONFIG_CREATOR_WALLETS_REMOVE_CALLBACK) {
+      await this.handleRemoveWalletCommand();
+      return;
+    }
+
     if (query.data === CONFIG_RESET_BUYS_CALLBACK) {
       await this.handleResetBuys();
       return;
@@ -392,12 +464,18 @@ export class TelegramCommandHandler {
 
     this.pendingConfigKey = key;
     this.pendingWalletAdd = false;
+    this.pendingWalletRemove = false;
     await this.telegram.sendMessage(`Send the new ${CONFIG_KEY_LABELS[key]} value (${configValueHint(key)}), or /cancel.`);
   }
 
   private async handlePendingConfigInput(text: string): Promise<void> {
     if (this.pendingWalletAdd) {
       await this.handleWalletAddressInput(text);
+      return;
+    }
+
+    if (this.pendingWalletRemove) {
+      await this.handleWalletRemoveInput(text);
       return;
     }
 
@@ -556,6 +634,7 @@ function buildConfigMessage(config: AppConfig, buysToday: number): TelegramMessa
         ],
         [
           { text: `Watched wallets (${config.creatorWatch.wallets.length})`, callback_data: CONFIG_CREATOR_WALLETS_CALLBACK },
+          { text: "Remove wallet", callback_data: CONFIG_CREATOR_WALLETS_REMOVE_CALLBACK },
         ],
         [
           { text: `Reset buys today (${buysToday}/${config.autoBuy.maxPerDay})`, callback_data: CONFIG_RESET_BUYS_CALLBACK },

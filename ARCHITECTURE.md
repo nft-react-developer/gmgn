@@ -28,8 +28,8 @@ This project is a small TypeScript service that polls GMGN trending tokens, filt
 | `src/telegram-command-handler.ts` | Handles `/status`, `/config`, `/analyze`, `/track`, `/missed`, `/label`, `/review`, and `/help`, restricted to `TELEGRAM_CHAT_ID`. |
 | `src/auto-buyer.ts` | Userbot (teleproto/MTProto, personal account) that sends the alerted CA to the Trojan bot and clicks the configured fixed-amount inline button (e.g. `0.3`). Serialized interactions, daily limit, never throws. Disabled by default; toggle with `/config auto_buy on\|off`. |
 | `src/auto-buy-state-store.ts` | Persists the UTC daily buy counter in `data/auto-buy-state.json` so restarts do not reset the `AUTO_BUY_MAX_PER_DAY` safety limit. |
-| `src/creator-watch.ts` | Watches `WATCHED_CREATOR_WALLETS` on Solana via `SOLANA_RPC_URL`: reads new signatures per wallet, detects pump.fun `create`/`createAndBuy` instructions signed by the wallet, and reports the created mint. Never throws per wallet; caps work per poll. |
-| `src/creator-watch-state-store.ts` | Persists the last seen signature per watched wallet in `data/creator-watch-state.json` so the first check after startup baselines instead of alerting on history. |
+| `src/creator-watch.ts` | Watches `WATCHED_CREATOR_WALLETS` on Solana via `SOLANA_RPC_URL`: each poll scans the last ~25 minutes of signatures per wallet (window model, 2026-12-11) and detects pump.fun creations — parsed `create`/`createAndBuy` plus a raw fallback for unparsed token-2022 launch flows — reporting the created mint. Never throws per wallet; caps work per poll. |
+| `src/creator-watch-state-store.ts` | Persists the newest seen signature per watched wallet in `data/creator-watch-state.json` as a liveness signal (diagnostic only since 2026-12-11; detection uses a time window + in-memory processed set). |
 | `src/token-performance-service.ts` | Runs manual token analysis, tracking, missed-opportunity capture, labels, and review summaries. |
 | `src/token-performance-store.ts` | Persists runtime analytics to a local JSON file with serialized writes. |
 | `src/retry.ts` | Provides shared retry/backoff behavior for transient HTTP and network failures. |

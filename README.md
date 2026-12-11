@@ -343,15 +343,24 @@ How it works:
   address as your next message. Adds apply live (from the next poll), are
   validated as base58 addresses, deduplicated, and persist in
   `data/config-overrides.json` across restarts. `WATCHED_CREATOR_WALLETS` in
-  `.env` remains the base list.
-- The **first check only baselines** each wallet (stores the latest signature
-  in `data/creator-watch-state.json`); historical creations never alert.
-  Running `yarn smoke:creator-watch` once is a good way to do this baseline
-  without starting the monitor.
+  `.env` remains the base list. The **"Remove wallet"** button lists them
+  numbered and removes the one you pick; the removal also persists across
+  restarts (even if the wallet is still in `.env`) via a deny-list in
+  `data/config-overrides.json`.
+- Detection is **window-based**: each poll scans the last ~25 minutes of
+  signatures of each watched wallet (paged) and inspects up to 30
+  not-yet-inspected transactions, so a launch is caught within its first
+  minutes (target: within 10–20 minutes of creation) even when the wallet is
+  a high-frequency bot. It matches both the classic parsed pump.fun
+  `create`/`createAndBuy` instructions and newer launch flows whose pump
+  instructions come back unparsed (raw fallback: wallet-signed tx touching
+  the pump program that initializes a mint ending in `pump`).
 - A creation raises a `🎯 Creator wallet alert` **directly** — it skips the
   fast-growth scoring entirely (a brand-new token has no volume yet). Alert
   dedup uses the same persisted `alertHistory` as regular alerts, so restarts
-  do not re-alert (and therefore do not re-buy).
+  do not re-alert (and therefore do not re-buy). Note there is **no silent
+  baseline**: a creation from the last ~25 minutes alerts even right after
+  startup or after adding the wallet.
 - When `auto_buy` is on, the alert immediately triggers the same Trojan bot
   buy flow as regular alerts — **without** the min/max market cap range
   check, because a just-created token has a minimal market cap — while still

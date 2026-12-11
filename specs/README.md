@@ -19,7 +19,7 @@ For product context and overall architecture, read the root documents first:
 | [05-analytics-learning.md](05-analytics-learning.md) | `token-performance-service.ts`, `token-performance-store.ts` | Local learning: analysis, tracking, false negatives, labels, wallet reputation, persisted JSON schema |
 | [06-smoke-tests.md](06-smoke-tests.md) | `smoke-telegram.ts`, `smoke-gmgn-trending.ts` | What the smoke tests verify, how to run them, limitations |
 | [07-auto-buy.md](07-auto-buy.md) | `auto-buyer.ts`, `auto-buy-state-store.ts` | Userbot buys on the Trojan bot (teleproto/MTProto), daily limit, `/config auto_buy`, session handling |
-| [08-creator-watch.md](08-creator-watch.md) | `creator-watch.ts`, `creator-watch-state-store.ts`, `smoke-creator-watch.ts` | Creator wallet watch: pump.fun creation detection via Solana RPC, baseline behavior, direct alert + auto buy without scoring/mcap range |
+| [08-creator-watch.md](08-creator-watch.md) | `creator-watch.ts`, `creator-watch-state-store.ts`, `smoke-creator-watch.ts` | Creator wallet watch: window-based pump.fun creation detection via Solana RPC, direct alert + auto buy without scoring/mcap range |
 
 ## Conventions
 

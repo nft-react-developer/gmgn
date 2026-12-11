@@ -12,6 +12,7 @@ export type FastGrowthOverrides = {
   autoBuyMaxPerDay?: number;
   autoBuyMaxMarketCapUsd?: number;
   creatorWallets?: string[];
+  removedCreatorWallets?: string[];
 };
 
 const SOLANA_WALLET_PATTERN = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -77,8 +78,15 @@ export function applyFastGrowthOverrides(config: AppConfig, overrides: FastGrowt
     config.autoBuy.maxMarketCapUsd = overrides.autoBuyMaxMarketCapUsd;
   }
 
-  if (overrides.creatorWallets !== undefined) {
-    for (const wallet of overrides.creatorWallets) {
+  if (overrides.creatorWallets !== undefined || overrides.removedCreatorWallets !== undefined) {
+    // Wallets removed at runtime must not come back from WATCHED_CREATOR_WALLETS
+    // on restart: filter the env list against the deny-list before appending.
+    if (overrides.removedCreatorWallets !== undefined) {
+      const removed = new Set(overrides.removedCreatorWallets);
+      config.creatorWatch.wallets = config.creatorWatch.wallets.filter((wallet) => !removed.has(wallet));
+    }
+
+    for (const wallet of overrides.creatorWallets ?? []) {
       if (!config.creatorWatch.wallets.includes(wallet)) {
         config.creatorWatch.wallets.push(wallet);
       }
@@ -120,6 +128,16 @@ function normalizeOverrides(raw: Partial<FastGrowthOverrides>): FastGrowthOverri
 
     if (wallets.length > 0) {
       overrides.creatorWallets = wallets;
+    }
+  }
+
+  if (Array.isArray(raw.removedCreatorWallets)) {
+    const wallets = raw.removedCreatorWallets.filter(
+      (wallet): wallet is string => typeof wallet === "string" && isSolanaWalletAddress(wallet),
+    );
+
+    if (wallets.length > 0) {
+      overrides.removedCreatorWallets = wallets;
     }
   }
 
