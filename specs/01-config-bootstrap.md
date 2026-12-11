@@ -75,7 +75,7 @@ Everything else in the system (`monitor.ts`, `gmgn-client.ts`, `telegram-notifie
 | `autoBuy` | `enabled` | `false` | `readBoolean`; `AUTO_BUY_ENABLED`. Overridable via `/config auto_buy` (see spec 07). Change 2026-11-27. |
 | `autoBuy` | `fastGrowthEnabled` | `true` | `readBoolean`; `AUTO_BUY_FAST_GROWTH_ENABLED` (2026-12-09). Whether fast-growth alerts buy. Overridable via `/config fast_growth_buy` (see spec 07). |
 | `autoBuy` | `creatorEnabled` | `true` | `readBoolean`; `AUTO_BUY_CREATOR_ENABLED` (2026-12-09). Whether creator wallet alerts buy. Overridable via `/config creator_buy` (see specs 07/08). |
-| `autoBuy` | `botUsername` | `solana_trojanbot` | trim, fallback if blank; `AUTO_BUY_BOT_USERNAME` |
+| `autoBuy` | `botUsername` | `trojan` (was `solana_trojanbot` before the 2026-12-11 Trojan rebrand) | trim, fallback if blank; `AUTO_BUY_BOT_USERNAME` |
 | `autoBuy` | `amountSol` | `0.3` | `readPositiveNumber` (> 0); `AUTO_BUY_AMOUNT_SOL`. Overridable at runtime via `/config set amount_sol` (see spec 07). Change 2026-12-09. |
 | `autoBuy` | `maxPerDay` | `1` (integer ≥ 0) | range; `AUTO_BUY_MAX_PER_DAY`. `0` blocks every buy. |
 | `autoBuy` | `maxMarketCapUsd` | `700000` | `readNonNegativeNumber`; `AUTO_BUY_MAX_MC_USD`. `0` = no max. Overridable via `/config set max_mc` (accepts compact `750k`/`1M`). Change 2026-11-27. |

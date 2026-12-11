@@ -320,7 +320,7 @@ Setup:
    to the bot and prints the summary and detected buttons without clicking
    (add `--click` to actually press the buy button).
 4. Set `AUTO_BUY_AMOUNT_SOL` (default `0.3`), `AUTO_BUY_BOT_USERNAME` (default
-   `solana_trojanbot`) and `AUTO_BUY_MAX_PER_DAY` as needed, then enable with
+   `trojan`) and `AUTO_BUY_MAX_PER_DAY` as needed, then enable with
    `/config auto_buy on`.
 
 ## Creator wallet watch

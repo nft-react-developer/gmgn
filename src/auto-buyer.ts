@@ -59,7 +59,7 @@ export class AutoBuyer {
       if (summary === undefined) {
         return {
           status: "failed",
-          detail: `no summary with a "${this.config.amountSol} SOL" button within ${this.config.responseTimeoutMs}ms; last bot buttons: ${await this.describeRecentButtons(client)}`,
+          detail: `no summary with a "${this.config.amountSol}" button within ${this.config.responseTimeoutMs}ms; last bot buttons: ${await this.describeRecentButtons(client)}`,
         };
       }
 
@@ -160,24 +160,22 @@ export class AutoBuyer {
 }
 
 export function findAmountButton(message: CustomMessage, amountSol: number): MessageButton | undefined {
-  const target = normalizeButtonText(`${amountSol} SOL`);
+  // Trojan (2026-12 update) renders fixed amount buttons as "0.3", "0.5", "1"
+  // (decorated variants like "🪙 0.1 ✏️" normalize to the bare amount once
+  // the operator has set a custom value). Normalization strips everything
+  // except [a-z0-9.], so "0.3" matches "03" while "1" and "0.1" ("01") stay
+  // distinct.
+  const target = normalizeButtonText(String(amountSol));
 
   for (const row of (message as CustomMessage).buttons ?? []) {
     for (const button of row) {
-      if (matchesAmountButton(normalizeButtonText(button.text), target)) {
+      if (normalizeButtonText(button.text) === target) {
         return button;
       }
     }
   }
 
   return undefined;
-}
-
-function matchesAmountButton(normalizedText: string, target: string): boolean {
-  // Trojan renders buy buttons as "Buy 0.5 SOL" (or decorated variants like
-  // "✅ 0.3 SOL ✏️" that normalization already strips). Accept an optional
-  // leading "buy" so both shapes match, while "Sell 0.5 SOL" never does.
-  return normalizedText === target || (normalizedText.startsWith("buy") && normalizedText.slice(3) === target);
 }
 
 function normalizeButtonText(text: string): string {

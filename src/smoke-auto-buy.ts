@@ -49,7 +49,7 @@ async function main(): Promise<void> {
     const button = findAmountButton(summary, config.autoBuy.amountSol);
 
     if (button === undefined) {
-      console.log(`\nNo "${config.autoBuy.amountSol} SOL" button found; nothing clicked.`);
+      console.log(`\nNo "${config.autoBuy.amountSol}" button found; nothing clicked.`);
       return;
     }
 

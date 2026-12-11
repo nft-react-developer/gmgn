@@ -26,7 +26,7 @@ This project is a small TypeScript service that polls GMGN trending tokens, filt
 | `src/fast-growth-alert.ts` | Scores token momentum using volume, swaps, liquidity, price change, buy/sell pressure, rank improvement, and risk filters. |
 | `src/telegram-notifier.ts` | Sends Telegram messages and fetches Telegram updates. |
 | `src/telegram-command-handler.ts` | Handles `/status`, `/config`, `/analyze`, `/track`, `/missed`, `/label`, `/review`, and `/help`, restricted to `TELEGRAM_CHAT_ID`. |
-| `src/auto-buyer.ts` | Userbot (teleproto/MTProto, personal account) that sends the alerted CA to the Trojan bot and clicks the configured `<amount> SOL` inline button. Serialized interactions, daily limit, never throws. Disabled by default; toggle with `/config auto_buy on\|off`. |
+| `src/auto-buyer.ts` | Userbot (teleproto/MTProto, personal account) that sends the alerted CA to the Trojan bot and clicks the configured fixed-amount inline button (e.g. `0.3`). Serialized interactions, daily limit, never throws. Disabled by default; toggle with `/config auto_buy on\|off`. |
 | `src/auto-buy-state-store.ts` | Persists the UTC daily buy counter in `data/auto-buy-state.json` so restarts do not reset the `AUTO_BUY_MAX_PER_DAY` safety limit. |
 | `src/creator-watch.ts` | Watches `WATCHED_CREATOR_WALLETS` on Solana via `SOLANA_RPC_URL`: reads new signatures per wallet, detects pump.fun `create`/`createAndBuy` instructions signed by the wallet, and reports the created mint. Never throws per wallet; caps work per poll. |
 | `src/creator-watch-state-store.ts` | Persists the last seen signature per watched wallet in `data/creator-watch-state.json` so the first check after startup baselines instead of alerting on history. |
@@ -44,7 +44,7 @@ This project is a small TypeScript service that polls GMGN trending tokens, filt
 | GMGN top holders | Inbound | The bot calls `GET /v1/market/token_top_holders` with `limit=100` only after a token passes the local fast-growth scan. Use it as alert enrichment; do not call it for every trending candidate. |
 | Solana RPC | Inbound | Creator wallet watch: `getSignaturesForAddress` + `getParsedTransaction` against `SOLANA_RPC_URL` to detect pump.fun creations by watched wallets. The URL carries the provider API key and is never logged. |
 | Telegram Bot API | Outbound | Sends startup, status, and fast-growth alert messages. |
-| Telegram MTProto (userbot) | Outbound/inbound | When `auto_buy` is on: sends the alerted CA to the Trojan bot from the operator's personal account and clicks the buy button (`teleproto`). Uses `TG_API_ID`/`TG_API_HASH`/`TG_USER_SESSION`. |
+| Telegram MTProto (userbot) | Outbound/inbound | When `auto_buy` is on: sends the alerted CA to the Trojan bot from the operator's personal account and clicks the fixed-amount buy button (`teleproto`). Uses `TG_API_ID`/`TG_API_HASH`/`TG_USER_SESSION`. |
 | Telegram Bot API | Inbound | Polls bot commands and ignores all chats except the configured chat ID. |
 | Local analytics JSON | Inbound/outbound | Stores manual analyses, tracked snapshots, missed opportunities, and labels in `data/token-performance.json` by default. |
 | `.env` | Inbound | Runtime configuration and secrets. Secrets are not printed by the app. |

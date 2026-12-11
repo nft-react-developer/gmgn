@@ -34,7 +34,7 @@ const CONFIG_RESET_BUYS_CALLBACK = "config:reset_buys_day";
 const CONFIG_KEY_LABELS: Record<ConfigKey, string> = {
   min_holders: "min holders",
   min_mc: "min market cap (USD)",
-  amount_sol: "buy amount (SOL, must match a Trojan button like 0.3 or 0.5)",
+  amount_sol: "buy amount (SOL, must match a fixed Trojan button like 0.3, 0.5 or 1)",
   max_buys_day: "max auto-buy operations per day",
   max_mc: "max market cap for auto buy (USD, accepts 750k / 1M)",
 };
@@ -589,7 +589,7 @@ function configValueHint(key: ConfigKey): string {
   }
 
   if (key === "amount_sol") {
-    return "Expected a positive SOL amount that matches a Trojan buy button (e.g. 0.3 or 0.5)";
+    return "Expected a positive SOL amount up to 100 that matches a fixed Trojan button (e.g. 0.3, 0.5, 1)";
   }
 
   return `Expected a non-negative integer${key === "max_buys_day" ? ", 0 blocks all buys" : ", 0 disables the filter"}`;
