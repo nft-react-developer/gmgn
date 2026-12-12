@@ -42,7 +42,7 @@ This project is a small TypeScript service that polls GMGN trending tokens, filt
 | GMGN market source | Inbound | Default: local `./node_modules/.bin/gmgn-cli market trending --raw`. Optional diagnostic fallback: `GET /v1/market/rank`. Launchpad and risk filters run locally for observability. |
 | GMGN token details | Inbound | `GET /v1/token/info` and `GET /v1/token/security` feed `/analyze`, `/track`, `/missed`, and tracked-token refreshes. |
 | GMGN top holders | Inbound | The bot calls `GET /v1/market/token_top_holders` with `limit=100` only after a token passes the local fast-growth scan. Use it as alert enrichment; do not call it for every trending candidate. |
-| Solana RPC | Inbound | Creator wallet watch: `getSignaturesForAddress` + `getParsedTransaction` against `SOLANA_RPC_URL` to detect pump.fun creations by watched wallets. The URL carries the provider API key and is never logged. |
+| Solana RPC | Inbound | Creator wallet watch: `getSignaturesForAddress` + `getTransaction` (`jsonParsed`) against `SOLANA_RPC_URL` to detect pump.fun creations by watched wallets. The URL carries the provider API key and is never logged. |
 | Telegram Bot API | Outbound | Sends startup, status, and fast-growth alert messages. |
 | Telegram MTProto (userbot) | Outbound/inbound | When `auto_buy` is on: sends the alerted CA to the Trojan bot from the operator's personal account and clicks the fixed-amount buy button (`teleproto`). Uses `TG_API_ID`/`TG_API_HASH`/`TG_USER_SESSION`. |
 | Telegram Bot API | Inbound | Polls bot commands and ignores all chats except the configured chat ID. |
@@ -54,7 +54,7 @@ This project is a small TypeScript service that polls GMGN trending tokens, filt
 Telegram commands and GMGN market checks run in separate loops:
 
 - `COMMAND_POLL_INTERVAL_MS` controls Telegram command responsiveness.
-- `POLL_INTERVAL_MS` controls GMGN market polling and the creator wallet check (one pass over `WATCHED_CREATOR_WALLETS` per tick).
+- `POLL_INTERVAL_MS` controls GMGN market polling; `CREATOR_WATCH_INTERVAL_MS` (default 2 min) controls the creator wallet check (one window-scan pass over `WATCHED_CREATOR_WALLETS` per tick) so RPC credit use does not scale with the market cadence.
 
 GMGN and Telegram HTTP calls use retry with exponential backoff and jitter for transient failures:
 

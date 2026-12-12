@@ -82,12 +82,18 @@ export async function startMonitor(config: AppConfig): Promise<void> {
         }
       }
 
-      if (creatorWatcher !== undefined) {
-        await checkCreatorWallets(creatorWatcher, gmgn, telegram, tokenPerformance, autoBuyer, config);
-      }
-
       await refreshTrackedTokens(tokenPerformance);
     }),
+    // Creator watch runs on its own slower cadence (CREATOR_WATCH_INTERVAL_MS):
+    // the 25-min detection window does not need the 30s market cadence, and
+    // each pass costs RPC credits per inspected tx.
+    ...(creatorWatcher !== undefined
+      ? [
+          runLoop("creator watch", config.creatorWatch.pollIntervalMs, async () => {
+            await checkCreatorWallets(creatorWatcher, gmgn, telegram, tokenPerformance, autoBuyer, config);
+          }),
+        ]
+      : []),
   ]);
 }
 
@@ -283,6 +289,7 @@ function formatCreatorAlertMessage(creation: CreatorTokenCreation, tokenProfile:
     "Platform: pump.fun",
     marketCap !== undefined ? `MCap: $${formatCompactUsd(marketCap)}` : "",
     `GMGN: https://gmgn.ai/sol/token/${creation.tokenAddress}`,
+    `Wallet: https://gmgn.ai/sol/address/${creation.wallet}`,
     `Tx: https://solscan.io/tx/${creation.signature}`,
   ].filter((line) => line.length > 0).join("\n");
 

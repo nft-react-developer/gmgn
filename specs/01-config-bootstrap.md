@@ -47,6 +47,7 @@ Everything else in the system (`monitor.ts`, `gmgn-client.ts`, `telegram-notifie
 | `creatorWatch` | `wallets` | `[]` | CSV; `WATCHED_CREATOR_WALLETS` (2026-12-09). Empty = feature disabled (see spec 08). |
 | `creatorWatch` | `rpcUrl` | `undefined` | `readOptionalHttpUrl`; `SOLANA_RPC_URL`. Full URL kept (API key in query string); never echoed. Required when `wallets` is non-empty. |
 | `creatorWatch` | `statePath` | `data/creator-watch-state.json` | trim, fallback if blank; `CREATOR_WATCH_STATE_PATH` |
+| `creatorWatch` | `pollIntervalMs` | `120000` | `readPositiveInteger`; `CREATOR_WATCH_INTERVAL_MS` (2026-12-11) — creator-watch cadence, decoupled from `POLL_INTERVAL_MS` |
 | `analytics` | `storePath` | `data/token-performance.json` | trim, fallback if blank |
 | `analytics` | `defaultTrackHours` | `6` | positive integer |
 | `analytics` | `alertHistoryTtlMs` | `604800000` (7 days) | integer 0..MAX_SAFE_INTEGER; `ALERT_HISTORY_TTL_MS`. `0` disables expiration-based reset (the repeated-alert counter never expires). Change 2026-10-05. |

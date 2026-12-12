@@ -153,7 +153,7 @@ export class CreatorWalletWatcher {
   }
 
   private async getParsedTransaction(signature: string): Promise<ParsedTransaction | null> {
-    return this.rpcCall<ParsedTransaction | null>("getParsedTransaction", [
+    return this.rpcCall<ParsedTransaction | null>("getTransaction", [
       signature,
       { encoding: "jsonParsed", maxSupportedTransactionVersion: 1 },
     ]);

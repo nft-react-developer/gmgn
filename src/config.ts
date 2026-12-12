@@ -48,6 +48,7 @@ export type AppConfig = {
     wallets: string[];
     rpcUrl: string | undefined;
     statePath: string;
+    pollIntervalMs: number;
   };
   analytics: {
     storePath: string;
@@ -138,6 +139,9 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       wallets: creatorWatchWallets,
       rpcUrl: creatorWatchRpcUrl,
       statePath: env.CREATOR_WATCH_STATE_PATH?.trim() || "data/creator-watch-state.json",
+      // Slower than the market loop on purpose: the 25-min creation window
+      // makes a 2-min cadence more than enough, and it divides RPC credits.
+      pollIntervalMs: readPositiveInteger(env.CREATOR_WATCH_INTERVAL_MS, 120_000),
     },
     analytics: {
       storePath: env.TOKEN_ANALYTICS_STORE_PATH?.trim() || "data/token-performance.json",
